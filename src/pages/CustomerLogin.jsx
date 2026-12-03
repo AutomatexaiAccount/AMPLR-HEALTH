@@ -7,7 +7,7 @@ import './CustomerLogin.css';
 const CustomerLogin = () => {
   const [isSignUp, setIsSignUp] = useState(false);
   const [signUpMethod, setSignUpMethod] = useState('phone'); // 'phone' or 'email'
-  
+
   // Auth States
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -23,7 +23,7 @@ const CustomerLogin = () => {
   const [loadingText, setLoadingText] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  
+
   const navigate = useNavigate();
   const location = useLocation();
   const returnUrl = location.state?.from || '/';
@@ -122,8 +122,17 @@ const CustomerLogin = () => {
     setError('');
     setSuccess('');
     try {
+      const cleanEmail = email.trim().toLowerCase();
+      const { data: roleData, error: roleErr } = await supabase.rpc('check_email_role', { p_email: cleanEmail });
+      if (!roleErr && roleData?.exists && (roleData.role === 'partner' || roleData.role === 'pending_partner' || roleData.role === 'admin')) {
+        setError(`This email is already registered as a ${roleData.role === 'admin' ? 'Admin' : 'Partner'} account. Please use a different email address for a Customer account.`);
+        setLoading(false);
+        setLoadingText('');
+        return;
+      }
+
       const { data, error: signUpError } = await supabase.auth.signUp({
-        email: email.trim().toLowerCase(),
+        email: cleanEmail,
         password,
         options: {
           emailRedirectTo: 'https://amplrhealth.com/verified',
@@ -155,7 +164,7 @@ const CustomerLogin = () => {
       setError("Please enter a valid 10-digit mobile number.");
       return;
     }
-    
+
     setLoading(true);
     setLoadingText("Sending verification code...");
     setError('');
@@ -272,9 +281,9 @@ const CustomerLogin = () => {
         token: otp.trim(),
         type: 'sms'
       });
-      
+
       if (verifyError) throw verifyError;
-      
+
       if (data?.user) {
         if (isResumeSignup) {
           setSuccess("Mobile number verified. Please complete your profile to finish creating your account.");
@@ -325,16 +334,25 @@ const CustomerLogin = () => {
     setSuccess('');
 
     const formattedPhone = getCanonicalPhone(phone);
+    const cleanEmail = email.trim().toLowerCase();
 
     try {
+      const { data: roleData, error: roleErr } = await supabase.rpc('check_email_role', { p_email: cleanEmail });
+      if (!roleErr && roleData?.exists && (roleData.role === 'partner' || roleData.role === 'pending_partner' || roleData.role === 'admin')) {
+        setError(`This email is already registered as a ${roleData.role === 'admin' ? 'Admin' : 'Partner'} account. Please use a different email address for a Customer account.`);
+        setLoading(false);
+        setLoadingText('');
+        return;
+      }
+
       const { data: authData, error: updateError } = await supabase.auth.updateUser({
-        email: email.trim().toLowerCase(),
+        email: cleanEmail,
         password: password,
         data: { full_name: fullName.trim(), phone: formattedPhone }
       }, {
         emailRedirectTo: 'https://amplrhealth.com/verified'
       });
-      
+
       if (updateError) throw updateError;
 
       // Sync into public.users with canonical phone and role
@@ -359,15 +377,15 @@ const CustomerLogin = () => {
             phone: formattedPhone,
             role: 'user'
           }, { onConflict: 'id' });
-          
+
         if (dbError) console.error("Database update error:", dbError);
       }
-      
+
       // Sign out according to standard app flow to enforce email verification
       await supabase.auth.signOut();
-      
+
       setSuccess("Your account setup is complete. We've sent a verification link to your email address. Please verify your email before signing in.");
-      
+
       // Reset form states cleanly and transition to Sign In
       setShowProfileForm(false);
       setShowOtpInput(false);
@@ -417,7 +435,7 @@ const CustomerLogin = () => {
   return (
     <div className="auth-page-wrapper">
       <div className="auth-container">
-        
+
         {/* Left Presentation Side */}
         <div className="auth-presentation">
           <div className="presentation-overlay"></div>
@@ -425,9 +443,9 @@ const CustomerLogin = () => {
             <Link to="/" className="auth-brand-logo">
               <img src="/amplr-logo.jpeg" alt="AMPLR Health" />
             </Link>
-            
+
             <div className="presentation-text">
-              <h1>Your Health,<br/><span className="text-gradient">Simplified.</span></h1>
+              <h1>Your Health,<br /><span className="text-gradient">Simplified.</span></h1>
               <p>Join thousands of users who trust AMPLR Health for their home healthcare, nursing, and diagnostics needs.</p>
             </div>
 
@@ -451,12 +469,12 @@ const CustomerLogin = () => {
         {/* Right Form Side */}
         <div className="auth-form-section">
           <div className="auth-form-card">
-            
+
             <div className="form-header">
               <h2>{isSignUp ? 'Create an Account' : 'Welcome Back'}</h2>
               <p>
-                {isSignUp 
-                  ? 'Sign up to book services and claim offers.' 
+                {isSignUp
+                  ? 'Sign up to book services and claim offers.'
                   : 'Enter your email and password to access your account.'}
               </p>
             </div>
@@ -464,14 +482,14 @@ const CustomerLogin = () => {
             {/* Toggle between Email and Phone ONLY for Sign Up */}
             {isSignUp && (
               <div style={{ display: 'flex', gap: '10px', marginBottom: '20px' }}>
-                <button 
+                <button
                   type="button"
                   onClick={() => { setSignUpMethod('phone'); resetFormState(); }}
                   style={{ flex: 1, padding: '10px', borderRadius: '8px', border: '1px solid #e2e8f0', background: signUpMethod === 'phone' ? '#ecfdf5' : '#fff', color: signUpMethod === 'phone' ? '#059669' : '#64748b', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', transition: 'all 0.2s' }}
                 >
                   <Phone size={16} /> Mobile OTP
                 </button>
-                <button 
+                <button
                   type="button"
                   onClick={() => { setSignUpMethod('email'); resetFormState(); }}
                   style={{ flex: 1, padding: '10px', borderRadius: '8px', border: '1px solid #e2e8f0', background: signUpMethod === 'email' ? '#eff6ff' : '#fff', color: signUpMethod === 'email' ? '#2563eb' : '#64748b', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', transition: 'all 0.2s' }}
@@ -549,17 +567,17 @@ const CustomerLogin = () => {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
                       <label htmlFor="otp" style={{ marginBottom: 0 }}>Enter 6-digit OTP</label>
                       <div style={{ display: 'flex', gap: '12px' }}>
-                        <button 
-                          type="button" 
-                          onClick={handleResendOtp} 
+                        <button
+                          type="button"
+                          onClick={handleResendOtp}
                           disabled={loading}
                           style={{ background: 'none', border: 'none', color: '#059669', fontSize: '0.85rem', fontWeight: '600', cursor: 'pointer', padding: 0 }}
                         >
                           Resend OTP
                         </button>
-                        <button 
-                          type="button" 
-                          onClick={handleChangeNumber} 
+                        <button
+                          type="button"
+                          onClick={handleChangeNumber}
                           disabled={loading}
                           style={{ background: 'none', border: 'none', color: '#2563eb', fontSize: '0.85rem', cursor: 'pointer', padding: 0 }}
                         >
@@ -613,7 +631,7 @@ const CustomerLogin = () => {
                     </button>
                   </div>
                 </div>
-                
+
                 <p style={{ fontSize: '0.85rem', color: '#64748b', marginTop: '10px', marginBottom: '20px', lineHeight: '1.4', background: '#f8fafc', padding: '10px', borderRadius: '6px', borderLeft: '3px solid #3b82f6' }}>
                   <strong>Note:</strong> You will need to confirm this email address to activate your account, so please enter a valid email.
                 </p>
@@ -663,8 +681,8 @@ const CustomerLogin = () => {
             <div className="auth-switch-mode">
               <p>
                 {isSignUp ? "Already have an account?" : "Don't have an account?"}
-                <button 
-                  type="button" 
+                <button
+                  type="button"
                   className="switch-btn"
                   onClick={() => { setIsSignUp(!isSignUp); resetFormState(); }}
                 >

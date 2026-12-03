@@ -166,6 +166,54 @@ BEGIN
 END;
 $$;
 
+-- Function D: Check email role across users, partner_applications, and auth.users
+CREATE OR REPLACE FUNCTION public.check_email_role(p_email text)
+RETURNS json
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+    clean_email text := lower(trim(p_email));
+    u_role text;
+    partner_row record;
+BEGIN
+    -- 1. Check public.users (Customer or Admin)
+    SELECT role INTO u_role
+    FROM public.users
+    WHERE lower(trim(email)) = clean_email
+    LIMIT 1;
+
+    IF u_role IS NOT NULL THEN
+        RETURN json_build_object('exists', true, 'role', u_role);
+    END IF;
+
+    -- 2. Check partner_applications (Approved or Pending)
+    SELECT id, partner_id, form_type, status INTO partner_row
+    FROM public.partner_applications
+    WHERE lower(trim(email_address)) = clean_email
+      AND status IN ('Approved', 'Pending')
+    ORDER BY CASE WHEN status = 'Approved' THEN 0 ELSE 1 END, created_at DESC
+    LIMIT 1;
+
+    IF FOUND THEN
+        RETURN json_build_object(
+            'exists', true,
+            'role', CASE WHEN partner_row.status = 'Approved' THEN 'partner' ELSE 'pending_partner' END,
+            'partner_id', partner_row.partner_id,
+            'partner_app_id', partner_row.id,
+            'existing_services', partner_row.form_type
+        );
+    END IF;
+
+    -- 3. Fallback check on auth.users
+    IF EXISTS (SELECT 1 FROM auth.users WHERE lower(trim(email)) = clean_email) THEN
+        RETURN json_build_object('exists', true, 'role', 'user');
+    END IF;
+
+    RETURN json_build_object('exists', false, 'role', null);
+END;
+$$;
+
 -- 10. STORAGE BUCKET CONFIGURATION (Execute in Supabase SQL editor)
 INSERT INTO storage.buckets (id, name, public) 
 VALUES ('avatars', 'avatars', true)

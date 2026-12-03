@@ -3,9 +3,10 @@ import { useNavigate, Link } from 'react-router-dom';
 import {
   User, History, Users, LogOut, ChevronRight,
   Edit, Plus, CheckCircle, Home, ArrowLeft, X,
-  Trash2, AlertCircle, Loader2, Lock, Camera
+  Trash2, AlertCircle, Loader2, Lock, Camera, Download
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { generateBillPDF } from '../utils/billGenerator';
 import imageCompression from 'browser-image-compression';
 import './CustomerProfile.css';
 
@@ -86,9 +87,9 @@ const CustomerProfile = () => {
   /* ── Add/Edit Family Member modal state ── */
   const [showFamilyModal, setShowFamilyModal] = useState(false);
   const [editingFamilyMemberId, setEditingFamilyMemberId] = useState(null);
-  const [familyForm, setFamilyForm] = useState({ 
-    name: '', relationship: '', age: '', gender: '', 
-    phone: '', email: '', location: '', area: '', city: '', pincode: '' 
+  const [familyForm, setFamilyForm] = useState({
+    name: '', relationship: '', age: '', gender: '',
+    phone: '', email: '', location: '', area: '', city: '', pincode: ''
   });
   const [familyFormErrors, setFamilyFormErrors] = useState({});
   const [familySaving, setFamilySaving] = useState(false);
@@ -218,16 +219,16 @@ const CustomerProfile = () => {
 
     try {
       setUploadingAvatar(true);
-      
+
       // Compress the image
       const options = {
         maxSizeMB: 0.25, // Compress to max 250KB
         maxWidthOrHeight: 800,
         useWebWorker: true
       };
-      
+
       const compressedFile = await imageCompression(file, options);
-      
+
       // Use the user's ID as the file name so it overwrites the old photo
       const fileExt = compressedFile.name.split('.').pop();
       const fileName = `${user.id}-avatar.${fileExt}`;
@@ -244,7 +245,7 @@ const CustomerProfile = () => {
       const { data: { publicUrl } } = supabase.storage
         .from('avatars')
         .getPublicUrl(filePath);
-        
+
       const finalUrl = `${publicUrl}?v=${new Date().getTime()}`;
 
       // Update the user's record in the database
@@ -257,10 +258,10 @@ const CustomerProfile = () => {
 
       // Update local state
       setPublicUser(prev => ({ ...prev, avatar_url: finalUrl }));
-      
+
       // Dispatch event so App.jsx can update the navbar instantly
       window.dispatchEvent(new CustomEvent('profile-updated', { detail: { avatar_url: finalUrl } }));
-      
+
       showToast('Profile picture updated!', 'success');
 
     } catch (error) {
@@ -337,10 +338,10 @@ const CustomerProfile = () => {
 
       let canonicalPhone = null;
       const userCurrentPhone = normalizePhoneStr(freshUser.phone || publicUser?.phone);
-      
+
       if (editForm.phone && editForm.phone.trim() !== '') {
         canonicalPhone = normalizePhoneStr(editForm.phone.trim());
-        
+
         // Only check if it's a completely NEW/DIFFERENT phone number from what user already has
         if (userCurrentPhone && canonicalPhone !== userCurrentPhone) {
           try {
@@ -390,7 +391,7 @@ const CustomerProfile = () => {
           gender: editForm.gender || null
         })
         .eq('id', freshUser.id);
-        
+
       if (!dbError) {
         setPublicUser(prev => ({
           ...prev,
@@ -653,7 +654,7 @@ const CustomerProfile = () => {
   const displayName = user?.user_metadata?.full_name || 'AMPLR User';
   const initials = getInitials(user?.user_metadata?.full_name, user?.email);
   const isVerified = !!user?.email_confirmed_at;
-  
+
   // Default Avatar Logic based on Gender
   const getDefaultAvatar = () => {
     if (publicUser?.gender?.toLowerCase() === 'male') {
@@ -663,7 +664,7 @@ const CustomerProfile = () => {
     }
     return null;
   };
-  
+
   const displayAvatar = publicUser?.avatar_url || getDefaultAvatar();
 
   return (
@@ -916,9 +917,9 @@ const CustomerProfile = () => {
                     </select>
                   </div>
                 </div>
-                
+
                 <h4 style={{ margin: '20px 0 10px', fontSize: '0.9rem', color: '#0f172a' }}>Contact & Address Details (Optional)</h4>
-                
+
                 <div className="form-row">
                   <div className="form-group">
                     <label htmlFor="family-phone" className="form-label">Phone Number</label>
@@ -1027,32 +1028,32 @@ const CustomerProfile = () => {
           {/* Identity Card */}
           <div className="profile-identity-card">
             <div className="profile-avatar-wrap">
-              <div 
-                className="profile-avatar" 
+              <div
+                className="profile-avatar"
                 aria-label={`Avatar for ${displayName}`}
                 onClick={() => fileInputRef.current?.click()}
                 style={{ cursor: 'pointer', backgroundImage: displayAvatar ? `url(${displayAvatar})` : 'none', backgroundSize: 'cover', backgroundPosition: 'center' }}
               >
                 {!displayAvatar && initials}
-                
+
                 {uploadingAvatar && (
                   <div className="avatar-uploading-overlay">
                     <Loader2 className="spinner" size={24} color="#fff" />
                   </div>
                 )}
-                
+
                 {!uploadingAvatar && (
                   <div className="avatar-edit-overlay">
                     <Camera size={20} color="#fff" />
                   </div>
                 )}
               </div>
-              <input 
-                type="file" 
-                ref={fileInputRef} 
-                onChange={handleAvatarUpload} 
-                accept="image/jpeg, image/png, image/webp" 
-                style={{ display: 'none' }} 
+              <input
+                type="file"
+                ref={fileInputRef}
+                onChange={handleAvatarUpload}
+                accept="image/jpeg, image/png, image/webp"
+                style={{ display: 'none' }}
               />
               {isVerified && (
                 <div className="profile-verified-badge" title="Email verified">
@@ -1089,9 +1090,9 @@ const CustomerProfile = () => {
 
           {/* Compact user card */}
           <div className="profile-user-card">
-            <div 
-              className="sidebar-avatar" 
-              aria-hidden="true" 
+            <div
+              className="sidebar-avatar"
+              aria-hidden="true"
               style={{ backgroundImage: displayAvatar ? `url(${displayAvatar})` : 'none', backgroundSize: 'cover', backgroundPosition: 'center' }}
             >
               {!displayAvatar && initials}
@@ -1225,8 +1226,8 @@ const CustomerProfile = () => {
                     <span className="info-value" style={{ fontSize: '0.9rem' }}>
                       {user?.created_at
                         ? new Date(user.created_at).toLocaleDateString('en-IN', {
-                            day: 'numeric', month: 'long', year: 'numeric'
-                          })
+                          day: 'numeric', month: 'long', year: 'numeric'
+                        })
                         : '—'
                       }
                     </span>
@@ -1241,7 +1242,7 @@ const CustomerProfile = () => {
                     <Lock size={16} color="#854d0e" /> Security & Password
                   </h4>
                 </div>
-                
+
                 {passwordError && (
                   <div className="form-alert form-alert--error" style={{ marginBottom: '16px' }}>
                     <AlertCircle size={15} />
@@ -1258,9 +1259,9 @@ const CustomerProfile = () => {
                 <form onSubmit={handleUpdatePassword}>
                   <div className="form-group">
                     <label className="form-label" style={{ fontSize: '0.8rem', textTransform: 'uppercase', color: '#64748b', letterSpacing: '0.05em', marginBottom: '6px' }}>Current Password</label>
-                    <input 
-                      type="password" 
-                      className="form-input" 
+                    <input
+                      type="password"
+                      className="form-input"
                       placeholder="Enter current password"
                       value={currentPassword}
                       onChange={(e) => setCurrentPassword(e.target.value)}
@@ -1269,9 +1270,9 @@ const CustomerProfile = () => {
                   </div>
                   <div className="form-group">
                     <label className="form-label" style={{ fontSize: '0.8rem', textTransform: 'uppercase', color: '#64748b', letterSpacing: '0.05em', marginBottom: '6px' }}>New Password</label>
-                    <input 
-                      type="password" 
-                      className="form-input" 
+                    <input
+                      type="password"
+                      className="form-input"
                       placeholder="At least 6 characters"
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
@@ -1280,27 +1281,27 @@ const CustomerProfile = () => {
                   </div>
                   <div className="form-group">
                     <label className="form-label" style={{ fontSize: '0.8rem', textTransform: 'uppercase', color: '#64748b', letterSpacing: '0.05em', marginBottom: '6px' }}>Confirm New Password</label>
-                    <input 
-                      type="password" 
-                      className="form-input" 
+                    <input
+                      type="password"
+                      className="form-input"
                       placeholder="Re-enter new password"
                       value={confirmNewPassword}
                       onChange={(e) => setConfirmNewPassword(e.target.value)}
                       style={{ background: '#fff' }}
                     />
                   </div>
-                  
+
                   <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
-                    <button 
-                      type="submit" 
-                      className="btn-primary" 
+                    <button
+                      type="submit"
+                      className="btn-primary"
                       disabled={isUpdatingPassword}
                       style={{ padding: '0.7rem 1.5rem', fontWeight: '600', flex: 1, justifyContent: 'center' }}
                     >
                       {isUpdatingPassword ? 'UPDATING...' : 'UPDATE PASSWORD'}
                     </button>
-                    <button 
-                      type="button" 
+                    <button
+                      type="button"
                       className="btn-secondary"
                       onClick={() => {
                         setCurrentPassword('');
@@ -1325,7 +1326,7 @@ const CustomerProfile = () => {
               <h2 className="profile-section-title">
                 <History size={18} aria-hidden="true" /> Service History
               </h2>
-              
+
               {bookingsLoading ? (
                 <div className="profile-loading" style={{ minHeight: '200px' }}>
                   <Loader2 size={24} className="spinner" />
@@ -1358,8 +1359,8 @@ const CustomerProfile = () => {
                       <div className="info-row" style={{ padding: '4px 0' }}>
                         <span className="info-label">Booked For</span>
                         <span className="info-value">
-                          {booking.family_members 
-                            ? `${booking.family_members.name} (${booking.family_members.relationship})` 
+                          {booking.family_members
+                            ? `${booking.family_members.name} (${booking.family_members.relationship})`
                             : 'Self'}
                         </span>
                       </div>
@@ -1376,6 +1377,46 @@ const CustomerProfile = () => {
                         <span className="info-value" style={{ fontWeight: 600 }}>
                           ₹{booking.amount}
                         </span>
+                      </div>
+                      <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px solid #f1f5f9', display: 'flex', justifyContent: 'flex-end' }}>
+                        <button
+                          type="button"
+                          onClick={() => generateBillPDF({
+                            billNo: `AMPLR/${new Date(booking.created_at).getFullYear().toString().slice(-2)}-${(new Date(booking.created_at).getFullYear() + 1).toString().slice(-2)}/${String(booking.id).slice(0, 6).toUpperCase()}`,
+                            orderId: String(booking.id).slice(0, 12).toUpperCase(),
+                            bookingDate: booking.created_at || booking.booking_date,
+                            customerName: booking.customer_name || publicUser?.full_name || user?.user_metadata?.full_name || 'Customer',
+                            customerPhone: booking.customer_phone || publicUser?.phone || user?.phone || '',
+                            customerEmail: publicUser?.email || user?.email || '',
+                            bookedFor: booking.family_members ? `${booking.family_members.name} (${booking.family_members.relationship})` : 'Self',
+                            address: [publicUser?.location, publicUser?.landmark, publicUser?.area, publicUser?.city, publicUser?.pincode].filter(Boolean).join(', '),
+                            uhid: user?.id ? `AMP-${user.id.slice(0, 8).toUpperCase()}` : 'AMPLR-USER',
+                            paymentMode: booking.payment_status === 'paid' ? 'Online (Cashfree)' : `Booking (${booking.status || 'pending'})`,
+                            items: [{
+                              id: booking.service_id || booking.id,
+                              title: booking.services?.title || 'Healthcare Service',
+                              price: booking.amount
+                            }],
+                            subtotal: booking.amount,
+                            discountAmount: 0,
+                            grandTotal: booking.amount
+                          })}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '6px 12px',
+                            borderRadius: '8px',
+                            border: '1px solid #cbd5e1',
+                            background: '#f8fafc',
+                            color: '#0f172a',
+                            fontSize: '0.82rem',
+                            fontWeight: 600,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <Download size={14} /> Download Bill
+                        </button>
                       </div>
                     </div>
                   ))}

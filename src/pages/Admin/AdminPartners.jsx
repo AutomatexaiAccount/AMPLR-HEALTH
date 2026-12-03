@@ -128,8 +128,98 @@ const AdminPartners = () => {
   };
 
   const handleApprove = async (app) => {
-    const existingEmail = app.email_address || app.form_data?.email || app.form_data?.emailAddress || '';
-    
+    const existingEmail = (app.email_address || app.form_data?.email || app.form_data?.emailAddress || '').trim().toLowerCase();
+
+    // Check if this is an "Add Service" request or matches an already-approved partner email
+    const existingApproved = applications.find(a =>
+      a.id !== app.id &&
+      a.status === 'Approved' &&
+      (
+        (app.form_data?._target_partner_app_id && a.id === app.form_data._target_partner_app_id) ||
+        (existingEmail && (a.email_address || '').trim().toLowerCase() === existingEmail)
+      )
+    );
+
+    if (existingApproved) {
+      const serviceLabel = app.form_type.replace(/_/g, ' ');
+      const confirmAdd = await MySwal.fire({
+        title: 'Add Service to Existing Partner?',
+        html: `
+          <p style="margin-bottom:8px;"><strong>${existingApproved.full_name}</strong> (${existingApproved.partner_id}) is already an approved partner with this email.</p>
+          <p style="color:#475569;font-size:0.95rem;">Add <strong>${serviceLabel}</strong> to their existing Partner Profile? (No duplicate account will be created.)</p>
+        `,
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonText: 'Yes, Add Service',
+        cancelButtonText: 'Cancel',
+        confirmButtonColor: '#10b981'
+      });
+
+      if (!confirmAdd.isConfirmed) return;
+
+      try {
+        const currentServices = (existingApproved.form_type || '')
+          .split(',')
+          .map(s => s.trim())
+          .filter(Boolean);
+
+        if (!currentServices.includes(app.form_type)) {
+          currentServices.push(app.form_type);
+        }
+
+        const updatedFormType = currentServices.join(', ');
+        const existingExtras = Array.isArray(existingApproved.form_data?._extra_services)
+          ? existingApproved.form_data._extra_services
+          : [];
+
+        const updatedFormData = {
+          ...(existingApproved.form_data || {}),
+          _services: currentServices,
+          _extra_services: [
+            ...existingExtras,
+            {
+              form_type: app.form_type,
+              form_data: app.form_data,
+              added_at: new Date().toISOString()
+            }
+          ]
+        };
+
+        const { error: mergeErr } = await supabase
+          .from('partner_applications')
+          .update({
+            form_type: updatedFormType,
+            form_data: updatedFormData
+          })
+          .eq('id', existingApproved.id);
+
+        if (mergeErr) throw mergeErr;
+
+        // Remove the temporary pending request row so Partners Profile stays single-entry
+        await supabase
+          .from('partner_applications')
+          .delete()
+          .eq('id', app.id);
+
+        setApplications(prev =>
+          prev
+            .filter(a => a.id !== app.id)
+            .map(a => a.id === existingApproved.id ? { ...a, form_type: updatedFormType, form_data: updatedFormData } : a)
+        );
+
+        MySwal.fire({
+          title: 'Service Added! 🎉',
+          html: `<p><strong>${serviceLabel}</strong> has been added to <strong>${existingApproved.full_name}</strong> (<strong>${existingApproved.partner_id}</strong>).</p>`,
+          icon: 'success',
+          confirmButtonColor: '#10b981'
+        });
+      } catch (err) {
+        console.error('Error merging service:', err);
+        MySwal.fire('Error', err.message || 'Failed to add service to existing partner.', 'error');
+      }
+      return;
+    }
+
     const { value: formValues } = await MySwal.fire({
       title: 'Approve & Create Partner Account',
       html:
@@ -170,6 +260,14 @@ const AdminPartners = () => {
         didOpen: () => Swal.showLoading()
       });
 
+      // 0. Block if email belongs to an existing Customer or Admin
+      const { data: emailRoleData, error: emailRoleErr } = await supabase.rpc('check_email_role', {
+        p_email: formValues.email.trim().toLowerCase()
+      });
+      if (!emailRoleErr && emailRoleData?.exists && (emailRoleData.role === 'user' || emailRoleData.role === 'admin')) {
+        throw new Error(`This email is already registered as a ${emailRoleData.role === 'admin' ? 'Admin' : 'Customer'} account. One email cannot be used for both roles.`);
+      }
+
       // 1. Generate unique Partner ID if not assigned
       let partnerId = app.partner_id;
       if (!partnerId) {
@@ -178,18 +276,21 @@ const AdminPartners = () => {
 
       // 2. Create User in Supabase Auth via signUp
       const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
-        email: formValues.email,
+        email: formValues.email.trim().toLowerCase(),
         password: formValues.password,
         options: {
           data: { full_name: app.full_name, role: 'partner' }
         }
       });
 
-      let userId = signUpData?.user?.id || app.user_id;
-
-      if (signUpError && !signUpError.message?.toLowerCase().includes('already registered')) {
-        console.warn("Sign up warning:", signUpError.message);
+      if (signUpError) {
+        throw signUpError;
       }
+      if (signUpData?.user?.identities?.length === 0) {
+        throw new Error('This email is already registered in Auth (likely as a Customer/Admin or existing account). Cannot create duplicate partner login.');
+      }
+
+      let userId = signUpData?.user?.id || app.user_id;
 
       // 3. Update partner_applications record in Supabase
       const updatePayload = {
@@ -406,7 +507,14 @@ const AdminPartners = () => {
                   <td>{new Date(app.created_at).toLocaleDateString()}</td>
                   <td style={{ fontWeight: 500 }}>{app.full_name}</td>
                   <td>{app.mobile_number}</td>
-                  <td style={{ textTransform: 'capitalize' }}>{app.form_type.replace('_', ' ')}</td>
+                  <td style={{ textTransform: 'capitalize' }}>
+                    {app.form_type.replace(/_/g, ' ')}
+                    {app.form_data?._request_type === 'add_service' && (
+                      <div style={{ fontSize: '0.75rem', color: '#0369a1', fontWeight: 600, marginTop: '2px' }}>
+                        + Add Service to {app.form_data._target_partner_id}
+                      </div>
+                    )}
+                  </td>
                   <td>
                     {app.partner_id ? (
                       <span style={{ background: '#ecfdf5', color: '#059669', padding: '3px 10px', borderRadius: '20px', fontWeight: 700, fontSize: '0.82rem', letterSpacing: '0.5px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>

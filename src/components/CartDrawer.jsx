@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, ShoppingCart, Trash2, ChevronRight, CheckCircle, Loader2, Download, Shield } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { supabase } from '../lib/supabase';
-import html2pdf from 'html2pdf.js';
+import { generateBillPDF } from '../utils/billGenerator';
 import './CartDrawer.css';
 
 const CartDrawer = () => {
@@ -27,6 +27,37 @@ const CartDrawer = () => {
   const [promoLoading, setPromoLoading] = useState(false);
   const [familyMembers, setFamilyMembers] = useState([]);
   const [bookingFor, setBookingFor] = useState('self');
+  const [lastBill, setLastBill] = useState(null);
+
+  const buildBillSnapshot = (orderId, paymentMode, userObj) => {
+    const selectedMember = bookingFor !== 'self'
+      ? familyMembers.find(m => String(m.id) === String(bookingFor))
+      : null;
+    const bookedForLabel = selectedMember
+      ? `${selectedMember.name} (${selectedMember.relationship})`
+      : 'Self';
+    const fullAddress = [formData.location, formData.area, formData.city, formData.pincode]
+      .filter(Boolean)
+      .join(', ');
+
+    return {
+      billNo: `AMPLR/${new Date().getFullYear().toString().slice(-2)}-${(new Date().getFullYear() + 1).toString().slice(-2)}/${String(Date.now()).slice(-6)}`,
+      orderId: orderId || `ORD-${String(Date.now()).slice(-8)}`,
+      bookingDate: new Date().toISOString(),
+      customerName: formData.name || 'Customer',
+      customerPhone: formData.phone || '',
+      customerEmail: formData.email || '',
+      bookedFor: bookedForLabel,
+      address: fullAddress,
+      uhid: userObj?.id ? `AMP-${userObj.id.slice(0, 8).toUpperCase()}` : 'AMPLR-GUEST',
+      paymentMode: paymentMode || 'Online (Cashfree)',
+      items: cart.items.map(i => ({ ...i })),
+      subtotal: cartTotal,
+      discountAmount,
+      discountLabel: activeDiscount?.code || (activeDiscount ? 'AUTO' : ''),
+      grandTotal
+    };
+  };
 
   const handleApplyPromo = async () => {
     if (!promoInput.trim()) return;
@@ -38,7 +69,7 @@ const CartDrawer = () => {
         .eq('code', promoInput.trim().toUpperCase())
         .eq('is_active', true)
         .single();
-      
+
       if (error || !data) {
         setPromoError('Invalid or expired promo code.');
       } else {
@@ -91,17 +122,31 @@ const CartDrawer = () => {
     const urlParams = new URLSearchParams(window.location.search);
     const returnedOrderId = urlParams.get('order_id');
     const pendingBooking = sessionStorage.getItem('amplr_pending_booking');
+    const pendingBillRaw = sessionStorage.getItem('amplr_pending_bill');
 
     if (returnedOrderId && pendingBooking) {
       // Clean the URL immediately to prevent duplicate processing on refresh
       window.history.replaceState({}, document.title, window.location.pathname);
       sessionStorage.removeItem('amplr_pending_booking');
+      sessionStorage.removeItem('amplr_pending_bill');
 
       const saveBookingAfterRedirect = async () => {
         try {
           const bookingsToInsert = JSON.parse(pendingBooking);
           const { error: insertError } = await supabase.from('bookings').insert(bookingsToInsert);
           if (!insertError) {
+            let billSnapshot = null;
+            if (pendingBillRaw) {
+              try {
+                billSnapshot = { ...JSON.parse(pendingBillRaw), orderId: returnedOrderId };
+              } catch (e) {
+                console.warn('Pending bill parse note:', e);
+              }
+            }
+            if (billSnapshot) {
+              setLastBill(billSnapshot);
+              generateBillPDF(billSnapshot);
+            }
             clearCart();
             setIsCartOpen(true);
             setIsCheckingOut(true);
@@ -115,7 +160,7 @@ const CartDrawer = () => {
       };
       saveBookingAfterRedirect();
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (!isCartOpen) return null;
@@ -197,6 +242,7 @@ const CartDrawer = () => {
           status: 'pending'
         }));
         sessionStorage.setItem('amplr_pending_booking', JSON.stringify(bookingsToInsert));
+        sessionStorage.setItem('amplr_pending_bill', JSON.stringify(buildBillSnapshot(orderData.order_id, 'Online (Cashfree)', user)));
 
         // Redirect full-page to Cashfree — browser navigates away from this app
         cashfree.checkout({
@@ -236,7 +282,10 @@ const CartDrawer = () => {
         throw new Error(insertError.message || 'Payment successful, but failed to save booking.');
       }
 
+      const billSnapshot = buildBillSnapshot(orderData.order_id, 'Online (Cashfree)', user);
+      setLastBill(billSnapshot);
       setSuccess(true);
+      generateBillPDF(billSnapshot);
 
     } catch (err) {
       setError(err.message || 'Something went wrong. Please try again.');
@@ -275,7 +324,10 @@ const CartDrawer = () => {
       const { error: insertError } = await supabase.from('bookings').insert(bookingsToInsert);
       if (insertError) throw new Error(insertError.message || 'Failed to save booking.');
 
+      const billSnapshot = buildBillSnapshot(`TEST-${String(Date.now()).slice(-6)}`, 'Test Mode', user);
+      setLastBill(billSnapshot);
       setSuccess(true);
+      generateBillPDF(billSnapshot);
     } catch (err) {
       setError(err.message || 'Failed to skip payment.');
     } finally {
@@ -284,25 +336,11 @@ const CartDrawer = () => {
   };
 
   const generatePDF = () => {
-    const element = document.getElementById('order-summary-content');
-    if (!element) return;
-    
-    // Temporarily hide remove buttons for PDF
-    const removeBtns = element.querySelectorAll('.cart-item-remove');
-    removeBtns.forEach(btn => btn.style.display = 'none');
-
-    const opt = {
-      margin:       0.5,
-      filename:     `AMPLR_Health_Bill_${Date.now()}.pdf`,
-      image:        { type: 'jpeg', quality: 0.98 },
-      html2canvas:  { scale: 2, useCORS: true },
-      jsPDF:        { unit: 'in', format: 'letter', orientation: 'portrait' }
-    };
-
-    html2pdf().set(opt).from(element).save().then(() => {
-      // Restore buttons
-      removeBtns.forEach(btn => btn.style.display = 'flex');
-    });
+    if (lastBill) {
+      generateBillPDF(lastBill);
+    } else {
+      generateBillPDF(buildBillSnapshot(`ORD-${String(Date.now()).slice(-6)}`, 'Online Payment', null));
+    }
   };
 
   return (
@@ -331,26 +369,78 @@ const CartDrawer = () => {
           )}
 
           {success ? (
-            <div className="cart-success">
-              <CheckCircle size={64} color="#16a34a" style={{ marginBottom: '1rem' }} />
-              <h3>Booking Successful!</h3>
-              <p>Your service has been successfully booked.</p>
-              
-              <button 
+            <div className="cart-success" style={{ textAlign: 'left', padding: '0.5rem 0' }}>
+              <div style={{ textAlign: 'center', marginBottom: '1rem' }}>
+                <CheckCircle size={52} color="#16a34a" style={{ marginBottom: '0.5rem' }} />
+                <h3 style={{ margin: '0 0 0.25rem' }}>Booking Successful!</h3>
+                <p style={{ margin: 0, fontSize: '0.88rem', color: '#64748b' }}>Your service has been booked and your bill is ready below.</p>
+              </div>
+
+              {lastBill && (
+                <div style={{ width: '100%', boxSizing: 'border-box', background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '14px', marginBottom: '1rem', fontSize: '0.78rem', color: '#0f172a', boxShadow: '0 2px 6px rgba(15,23,42,0.05)' }}>
+                  <div style={{ textAlign: 'center', borderBottom: '1.5px solid #0f172a', paddingBottom: '10px', marginBottom: '10px' }}>
+                    <img src="/amplr-logo.jpeg" alt="AMPLR" style={{ width: '38px', height: '38px', objectFit: 'contain', borderRadius: '6px', border: '1px solid #e2e8f0', marginBottom: '4px' }} />
+                    <div style={{ fontWeight: 800, fontSize: '0.92rem', color: '#0f172a', letterSpacing: '0.4px' }}>AMPLR HEALTH SERVICES</div>
+                    <div style={{ fontSize: '0.72rem', color: '#c1121f', fontStyle: 'italic', fontWeight: 600 }}>Bill of Supply</div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '8px', padding: '4px 8px', background: '#f8fafc', borderRadius: '6px', fontSize: '0.72rem', color: '#334155' }}>
+                      <span><strong>Bill:</strong> {lastBill.billNo}</span>
+                      <span><strong>Date:</strong> {new Date(lastBill.bookingDate).toLocaleDateString('en-IN')}</span>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '5px 10px', marginBottom: '10px', fontSize: '0.75rem', textAlign: 'left' }}>
+                    <div><strong>Name:</strong> {lastBill.customerName}</div>
+                    <div><strong>Booked For:</strong> {lastBill.bookedFor}</div>
+                    <div><strong>Phone:</strong> {lastBill.customerPhone}</div>
+                    <div><strong>Payment:</strong> {lastBill.paymentMode}</div>
+                    <div style={{ gridColumn: '1 / -1' }}><strong>Address:</strong> {lastBill.address || '—'}</div>
+                  </div>
+
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.76rem', marginBottom: '8px' }}>
+                    <thead>
+                      <tr style={{ borderTop: '1px solid #0f172a', borderBottom: '1px solid #0f172a', background: '#f8fafc' }}>
+                        <th style={{ textAlign: 'left', padding: '4px' }}>Service</th>
+                        <th style={{ textAlign: 'right', padding: '4px' }}>Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(lastBill.items || []).map((item, i) => (
+                        <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                          <td style={{ padding: '4px' }}>{item.parentServiceTitle ? `${item.parentServiceTitle} - ${item.title}` : item.title}</td>
+                          <td style={{ textAlign: 'right', padding: '4px', fontWeight: 600 }}>₹{Number(item.price || 0).toFixed(2)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+
+                  {Number(lastBill.discountAmount) > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', color: '#16a34a', marginBottom: '3px' }}>
+                      <span>Discount {lastBill.discountLabel ? `(${lastBill.discountLabel})` : ''}</span>
+                      <span>- ₹{Number(lastBill.discountAmount).toFixed(2)}</span>
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: '0.88rem', borderTop: '1px dashed #cbd5e1', paddingTop: '6px' }}>
+                    <span>Bill Amount</span>
+                    <span style={{ color: '#c1121f' }}>₹{Number(lastBill.grandTotal || 0).toFixed(2)}</span>
+                  </div>
+                </div>
+              )}
+
+              <button
                 onClick={generatePDF}
-                className="btn-secondary" 
-                style={{ marginTop: '1.5rem', width: '100%', display: 'flex', gap: '8px', justifyContent: 'center', color: '#0f172a' }}
+                className="btn-secondary"
+                style={{ marginTop: '0.5rem', width: '100%', display: 'flex', gap: '8px', justifyContent: 'center', color: '#0f172a' }}
               >
                 <Download size={18} /> Download Bill (PDF)
               </button>
-              
-              <button 
-                className="btn-primary" 
+
+              <button
+                className="btn-primary"
                 onClick={() => {
                   clearCart();
                   handleClose();
-                }} 
-                style={{ marginTop: '1rem', width: '100%' }}
+                }}
+                style={{ marginTop: '0.75rem', width: '100%' }}
               >
                 Done
               </button>
@@ -374,8 +464,8 @@ const CartDrawer = () => {
                       <span className="cart-item-price">₹{item.price}</span>
                     </div>
                     {!isCheckingOut && (
-                      <button 
-                        className="cart-item-remove" 
+                      <button
+                        className="cart-item-remove"
                         onClick={() => removeFromCart(item.id)}
                         aria-label="Remove item"
                       >
@@ -389,7 +479,7 @@ const CartDrawer = () => {
               {/* Order Summary Breakdown */}
               <div style={{ background: '#fff', borderRadius: '12px', padding: '1.25rem', border: '1px solid #e2e8f0', marginBottom: '1.5rem' }}>
                 <h4 style={{ margin: '0 0 1rem', fontSize: '1rem', color: '#0f172a' }}>Bill Details</h4>
-                
+
                 {/* Promo Code Section */}
                 {!isCheckingOut && (
                   <div style={{ marginBottom: '1rem', paddingBottom: '1rem', borderBottom: '1px dashed #cbd5e1' }}>
@@ -402,7 +492,7 @@ const CartDrawer = () => {
                           </span>
                         </div>
                         {appliedPromo && (
-                          <button 
+                          <button
                             onClick={() => setAppliedPromo(null)}
                             style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', fontSize: '0.85rem' }}
                           >
@@ -413,15 +503,15 @@ const CartDrawer = () => {
                     ) : (
                       <div>
                         <div style={{ display: 'flex', gap: '8px' }}>
-                          <input 
-                            type="text" 
-                            placeholder="Enter Promo Code" 
+                          <input
+                            type="text"
+                            placeholder="Enter Promo Code"
                             value={promoInput}
                             onChange={(e) => setPromoInput(e.target.value)}
                             style={{ flex: 1, padding: '8px 12px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '0.9rem' }}
                             disabled={promoLoading}
                           />
-                          <button 
+                          <button
                             onClick={handleApplyPromo}
                             disabled={promoLoading || !promoInput.trim()}
                             style={{ padding: '8px 16px', background: 'var(--brand-primary)', color: 'white', border: 'none', borderRadius: '6px', cursor: promoInput.trim() && !promoLoading ? 'pointer' : 'not-allowed', opacity: promoInput.trim() && !promoLoading ? 1 : 0.7 }}
@@ -439,7 +529,7 @@ const CartDrawer = () => {
                   <span>Subtotal</span>
                   <span>₹{cartTotal.toFixed(2)}</span>
                 </div>
-                
+
                 {discountAmount > 0 && (
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.9rem', color: '#16a34a', fontWeight: 600 }}>
                     <span>Discount</span>
@@ -453,7 +543,7 @@ const CartDrawer = () => {
                   <span style={{ color: '#c1121f' }}>₹{grandTotal.toFixed(2)}</span>
                 </div>
                 <div style={{ textAlign: 'center', marginTop: '1rem', fontSize: '0.75rem', color: '#94a3b8' }}>
-                  <ShoppingCart size={12} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '4px' }}/>
+                  <ShoppingCart size={12} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '4px' }} />
                   Secure 256-bit SSL Encryption
                 </div>
               </div>
@@ -462,12 +552,12 @@ const CartDrawer = () => {
                 <div className="cart-checkout-form" data-html2canvas-ignore="true">
                   <h3 style={{ margin: '0 0 1rem', fontSize: '1rem' }}>Service Location Details</h3>
                   {error && <div className="form-error">{error}</div>}
-                  
+
                   {familyMembers.length > 0 && (
                     <div className="form-group" style={{ marginBottom: '15px' }}>
                       <label>Who is this booking for?</label>
-                      <select 
-                        className="form-input" 
+                      <select
+                        className="form-input"
                         style={{ textAlign: 'left', paddingLeft: '14px' }}
                         value={bookingFor}
                         onChange={(e) => {
@@ -477,8 +567,8 @@ const CartDrawer = () => {
                             supabase.auth.getUser().then(({ data: { user } }) => {
                               if (user) {
                                 supabase.from('users').select('*').eq('id', user.id).single().then(({ data: profile }) => {
-                                  if (profile) setFormData(prev => ({ 
-                                    ...prev, 
+                                  if (profile) setFormData(prev => ({
+                                    ...prev,
                                     name: profile.full_name || '',
                                     phone: profile.phone || '',
                                     email: profile.email || user.email || '',
@@ -493,8 +583,8 @@ const CartDrawer = () => {
                           } else {
                             const member = familyMembers.find(m => m.id === val);
                             if (member) {
-                              setFormData(prev => ({ 
-                                ...prev, 
+                              setFormData(prev => ({
+                                ...prev,
                                 name: member.name,
                                 phone: member.phone || prev.phone,
                                 email: member.email || prev.email,
@@ -518,48 +608,48 @@ const CartDrawer = () => {
                   <form id="cart-checkout-form" onSubmit={handleCheckout}>
                     <div className="form-group">
                       <label>Full Name *</label>
-                      <input 
-                        type="text" 
+                      <input
+                        type="text"
                         className="form-input"
-                        value={formData.name} 
-                        onChange={e => setFormData({...formData, name: e.target.value})} 
-                        required 
+                        value={formData.name}
+                        onChange={e => setFormData({ ...formData, name: e.target.value })}
+                        required
                         disabled={isSubmitting}
                       />
                     </div>
                     <div className="form-row-2">
                       <div className="form-group">
                         <label>Phone Number *</label>
-                        <input 
-                          type="tel" 
+                        <input
+                          type="tel"
                           className="form-input"
                           style={{ textAlign: 'left', paddingLeft: '14px' }}
-                          value={formData.phone} 
-                          onChange={e => setFormData({...formData, phone: e.target.value})} 
-                          required 
+                          value={formData.phone}
+                          onChange={e => setFormData({ ...formData, phone: e.target.value })}
+                          required
                           disabled={isSubmitting}
                         />
                       </div>
                       <div className="form-group">
                         <label>Email Address</label>
-                        <input 
-                          type="email" 
+                        <input
+                          type="email"
                           className="form-input"
                           style={{ textAlign: 'left', paddingLeft: '14px' }}
-                          value={formData.email} 
-                          onChange={e => setFormData({...formData, email: e.target.value})} 
+                          value={formData.email}
+                          onChange={e => setFormData({ ...formData, email: e.target.value })}
                           disabled={isSubmitting}
                         />
                       </div>
                     </div>
                     <div className="form-group">
                       <label>Location (House No, Street, Landmark) *</label>
-                      <input 
-                        type="text" 
+                      <input
+                        type="text"
                         className="form-input"
-                        value={formData.location} 
-                        onChange={e => setFormData({...formData, location: e.target.value})} 
-                        required 
+                        value={formData.location}
+                        onChange={e => setFormData({ ...formData, location: e.target.value })}
+                        required
                         disabled={isSubmitting}
                         placeholder="e.g. Flat 401, Galaxy Apts, Near Mall"
                       />
@@ -567,47 +657,47 @@ const CartDrawer = () => {
                     <div className="form-row-3">
                       <div className="form-group">
                         <label>Area / Locality *</label>
-                        <input 
-                          type="text" 
+                        <input
+                          type="text"
                           className="form-input"
                           style={{ textAlign: 'left', paddingLeft: '14px' }}
-                          value={formData.area} 
-                          onChange={e => setFormData({...formData, area: e.target.value})} 
-                          required 
+                          value={formData.area}
+                          onChange={e => setFormData({ ...formData, area: e.target.value })}
+                          required
                           disabled={isSubmitting}
                         />
                       </div>
                       <div className="form-group">
                         <label>City *</label>
-                        <input 
-                          type="text" 
+                        <input
+                          type="text"
                           className="form-input"
                           style={{ textAlign: 'left', paddingLeft: '14px' }}
-                          value={formData.city} 
-                          onChange={e => setFormData({...formData, city: e.target.value})} 
-                          required 
+                          value={formData.city}
+                          onChange={e => setFormData({ ...formData, city: e.target.value })}
+                          required
                           disabled={isSubmitting}
                         />
                       </div>
                       <div className="form-group">
                         <label>Pincode *</label>
-                        <input 
-                          type="text" 
+                        <input
+                          type="text"
                           className="form-input"
                           style={{ textAlign: 'left', paddingLeft: '14px' }}
-                          value={formData.pincode} 
-                          onChange={e => setFormData({...formData, pincode: e.target.value})} 
-                          required 
+                          value={formData.pincode}
+                          onChange={e => setFormData({ ...formData, pincode: e.target.value })}
+                          required
                           disabled={isSubmitting}
                         />
                       </div>
                     </div>
                   </form>
-                  
+
                   {/* ── Dummy Order Summary (Requested by Client) ── */}
                   <div className="cart-order-summary">
                     <h4 className="summary-title">ORDER SUMMARY</h4>
-                    
+
                     <div className="summary-items">
                       <div className="summary-item">
                         <div className="summary-item-info">

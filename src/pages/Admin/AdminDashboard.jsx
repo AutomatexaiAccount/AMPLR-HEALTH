@@ -53,15 +53,17 @@ const getEligiblePartners = (booking, partnersList) => {
   const serviceTitle = (booking.services?.title || '').toLowerCase();
   return partnersList.filter(p => {
     if (p.status !== 'Approved') return false;
-    const formType = (p.form_type || '').toLowerCase();
+    const extraServices = Array.isArray(p.form_data?._services) ? p.form_data._services.join(', ') : '';
+    const formType = `${p.form_type || ''}, ${extraServices}`.toLowerCase();
     
     if (serviceTitle.includes('lab')) return formType.includes('lab') || formType.includes('phleb');
     if (serviceTitle.includes('physio')) return formType.includes('physio');
-    if (serviceTitle.includes('nurs')) return formType.includes('nurse');
+    if (serviceTitle.includes('nurs')) return formType.includes('nurse') || formType.includes('nurs');
     if (serviceTitle.includes('doctor') || serviceTitle.includes('consult')) return formType.includes('doctor');
     if (serviceTitle.includes('ecg')) return formType.includes('ecg');
     if (serviceTitle.includes('ambulance')) return formType.includes('ambulance');
     if (serviceTitle.includes('caregiver') || serviceTitle.includes('caretaker')) return formType.includes('caregiver') || formType.includes('caretaker');
+    if (serviceTitle.includes('hospital')) return formType.includes('hospital');
     
     return true; 
   });

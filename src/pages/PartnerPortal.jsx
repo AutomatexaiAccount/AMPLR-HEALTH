@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
-import { 
-  ShieldCheck, Loader2, Mail, Lock, User, 
+import {
+  ShieldCheck, Loader2, Mail, Lock, User,
   ArrowRight, CheckCircle, AlertCircle, LogOut, LayoutDashboard,
-  Eye, EyeOff, HeartPulse, Stethoscope, Phone, MapPin, 
-  Calendar, Clock, Check, Copy, Star, MessageSquare, 
+  Eye, EyeOff, HeartPulse, Stethoscope, Phone, MapPin,
+  Calendar, Clock, Check, Copy, Star, MessageSquare,
   CreditCard, ChevronRight, Activity, Award, Bell,
   Sparkles, RefreshCw, Smartphone
 } from 'lucide-react';
@@ -15,18 +15,18 @@ import './PartnerPortal.css';
 const PartnerPortal = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  
+
   // Set mode based on current URL path
   const [isLogin, setIsLogin] = useState(!location.pathname.includes('setup'));
   const [showPassword, setShowPassword] = useState(false);
-  
+
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
   const [authLoading, setAuthLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [partnerProfile, setPartnerProfile] = useState(null);
-  
+
   // Dashboard UI State
   const [activeTab, setActiveTab] = useState('bookings'); // 'bookings', 'profile', 'earnings', 'security'
   const [isAvailable, setIsAvailable] = useState(true);
@@ -34,7 +34,7 @@ const PartnerPortal = () => {
   const [bookings, setBookings] = useState([]);
   const [loadingBookings, setLoadingBookings] = useState(false);
   const [bookingFilter, setBookingFilter] = useState('all'); // 'all', 'active', 'completed'
-  
+
   // Password Change State for Logged in Partner (Exact Match to Customer Profile)
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -87,8 +87,11 @@ const PartnerPortal = () => {
         .from('partner_applications')
         .select('*')
         .eq('user_id', userId)
-        .single();
-        
+        .eq('status', 'Approved')
+        .order('created_at', { ascending: true })
+        .limit(1)
+        .maybeSingle();
+
       if (error) {
         console.error("Not a linked partner application", error);
         setPartnerProfile(null);
@@ -138,7 +141,7 @@ const PartnerPortal = () => {
 
   const handleLifecycleUpdate = async (booking, newStatus) => {
     let updates = { service_lifecycle_status: newStatus };
-    
+
     if (newStatus === 'travel_started') {
       updates.travel_started_at = new Date().toISOString();
     } else if (newStatus === 'reached') {
@@ -146,7 +149,7 @@ const PartnerPortal = () => {
       // Generate OTP securely
       const otp = Math.floor(100000 + Math.random() * 900000).toString();
       updates.service_otp = otp;
-      
+
       // WhatsApp alert to customer with OTP
       const waText = `Hi ${booking.customer_name}, your Amplr Health partner ${partnerProfile.full_name} has reached your location. Your service OTP is ${otp}. Please share it with the partner to start the service.`;
       if (booking.customer_phone) {
@@ -178,7 +181,7 @@ const PartnerPortal = () => {
     try {
       const { error } = await supabase.from('bookings').update(updates).eq('id', booking.id);
       if (error) throw error;
-      
+
       // Update local state
       setBookings(prev => prev.map(b => b.id === booking.id ? { ...b, ...updates } : b));
     } catch (err) {
@@ -286,10 +289,10 @@ const PartnerPortal = () => {
           const formEmail = (app.form_data?.email || app.form_data?.emailAddress || app.form_data?.email_address || '').toLowerCase().trim();
           const appPhone = (app.mobile_number || '').replace(/\D/g, '');
           const formPhone = (app.form_data?.mobile || app.form_data?.phone || '').replace(/\D/g, '');
-          
+
           const matchEmail = (mainEmail && mainEmail === inputVal) || (formEmail && formEmail === inputVal);
           const matchPhone = inputDigits.length >= 8 && ((appPhone && appPhone.endsWith(inputDigits.slice(-10))) || (formPhone && formPhone.endsWith(inputDigits.slice(-10))));
-          
+
           return matchEmail || matchPhone;
         });
 
@@ -301,8 +304,8 @@ const PartnerPortal = () => {
           throw new Error('An account has already been set up for this approved partner. Please log in.');
         }
 
-        const authEmail = inputVal.includes('@') 
-          ? inputVal 
+        const authEmail = inputVal.includes('@')
+          ? inputVal
           : (appData.email_address || appData.form_data?.email || `${appData.mobile_number.replace(/\D/g, '')}@partner.amplrhealth.com`);
 
         const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
@@ -380,11 +383,11 @@ const PartnerPortal = () => {
       );
     }
 
-    const serviceTitle = partnerProfile.form_type 
-      ? partnerProfile.form_type.replace(/_/g, ' ').toUpperCase() 
+    const serviceTitle = partnerProfile.form_type
+      ? partnerProfile.form_type.replace(/_/g, ' ').toUpperCase()
       : 'HEALTHCARE SPECIALIST';
 
-    const partnerInitials = partnerProfile.full_name 
+    const partnerInitials = partnerProfile.full_name
       ? partnerProfile.full_name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()
       : 'PH';
 
@@ -396,7 +399,7 @@ const PartnerPortal = () => {
 
     return (
       <div className="partner-portal-wrapper">
-        
+
         {/* ── TOP NAV BAR ── */}
         <header className="partner-top-header">
           <div className="header-inner">
@@ -409,9 +412,9 @@ const PartnerPortal = () => {
             </div>
 
             <div className="header-actions">
-              <a 
+              <a
                 href={`https://wa.me/917997888448?text=Hello%20AMPLR%20Support,%20I%20am%20Partner%20${partnerProfile.partner_id || ''}%20(${encodeURIComponent(partnerProfile.full_name)})`}
-                target="_blank" 
+                target="_blank"
                 rel="noreferrer"
                 className="support-btn"
                 title="Partner Helpdesk"
@@ -430,7 +433,7 @@ const PartnerPortal = () => {
 
         {/* ── MAIN CONTENT CONTAINER ── */}
         <main className="partner-main-container">
-          
+
           {/* ── HERO BANNER CARD ── */}
           <section className="partner-hero-banner">
             <div className="hero-profile-row">
@@ -446,7 +449,7 @@ const PartnerPortal = () => {
                     <ShieldCheck size={14} /> Verified Partner
                   </span>
                 </div>
-                
+
                 <p className="hero-service-tag">
                   <Stethoscope size={15} /> {serviceTitle}
                   {partnerProfile.city && <span className="city-dot">📍 {partnerProfile.city}</span>}
@@ -460,9 +463,9 @@ const PartnerPortal = () => {
                 <span className="id-subtext">YOUR PARTNER ID</span>
                 <div className="id-number-row">
                   <span className="id-code">{partnerProfile.partner_id || 'PHY-9534'}</span>
-                  <button 
+                  <button
                     onClick={handleCopyId}
-                    className="copy-id-btn" 
+                    className="copy-id-btn"
                     title="Copy ID"
                     aria-label="Copy Partner ID"
                   >
@@ -474,7 +477,7 @@ const PartnerPortal = () => {
               {/* Status Toggle */}
               <div className="duty-toggle-wrapper">
                 <span className="duty-label">{isAvailable ? '🟢 Online & Ready' : '⚪ Taking a Break'}</span>
-                <button 
+                <button
                   className={`duty-toggle-btn ${isAvailable ? 'active' : 'offline'}`}
                   onClick={() => setIsAvailable(!isAvailable)}
                 >
@@ -510,7 +513,7 @@ const PartnerPortal = () => {
 
           {/* ── SEGMENTED TAB NAVIGATION (SWIPEABLE / TOUCH FRIENDLY) ── */}
           <nav className="partner-tab-bar">
-            <button 
+            <button
               className={`tab-item ${activeTab === 'bookings' ? 'active' : ''}`}
               onClick={() => setActiveTab('bookings')}
             >
@@ -518,7 +521,7 @@ const PartnerPortal = () => {
               <span>Patient Visits ({bookings.length})</span>
             </button>
 
-            <button 
+            <button
               className={`tab-item ${activeTab === 'profile' ? 'active' : ''}`}
               onClick={() => setActiveTab('profile')}
             >
@@ -526,7 +529,7 @@ const PartnerPortal = () => {
               <span>Partner Profile</span>
             </button>
 
-            <button 
+            <button
               className={`tab-item ${activeTab === 'earnings' ? 'active' : ''}`}
               onClick={() => setActiveTab('earnings')}
             >
@@ -534,7 +537,7 @@ const PartnerPortal = () => {
               <span>Earnings & Payouts</span>
             </button>
 
-            <button 
+            <button
               className={`tab-item ${activeTab === 'security' ? 'active' : ''}`}
               onClick={() => setActiveTab('security')}
             >
@@ -555,19 +558,19 @@ const PartnerPortal = () => {
                 </div>
 
                 <div className="filter-pills">
-                  <button 
+                  <button
                     className={`filter-pill ${bookingFilter === 'all' ? 'active' : ''}`}
                     onClick={() => setBookingFilter('all')}
                   >
                     All ({bookings.length})
                   </button>
-                  <button 
+                  <button
                     className={`filter-pill ${bookingFilter === 'active' ? 'active' : ''}`}
                     onClick={() => setBookingFilter('active')}
                   >
                     Active
                   </button>
-                  <button 
+                  <button
                     className={`filter-pill ${bookingFilter === 'completed' ? 'active' : ''}`}
                     onClick={() => setBookingFilter('completed')}
                   >
@@ -627,14 +630,14 @@ const PartnerPortal = () => {
                         <div className="bcard-actions-row">
                           {cleanPhone && (
                             <>
-                              <a 
+                              <a
                                 href={`tel:${cleanPhone}`}
                                 className="patient-action-btn call-btn"
                                 title="Call Patient"
                               >
                                 <Phone size={15} /> Call Patient
                               </a>
-                              <a 
+                              <a
                                 href={`https://wa.me/${cleanPhone}?text=Hello%20${encodeURIComponent(b.customer_name || 'Sir/Madam')},%20I%20am%20${encodeURIComponent(partnerProfile.full_name)}%20from%20AMPLR%20Health%20for%20your%20scheduled%20visit.`}
                                 target="_blank"
                                 rel="noreferrer"
@@ -646,7 +649,7 @@ const PartnerPortal = () => {
                             </>
                           )}
 
-                          <a 
+                          <a
                             href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${b.address || ''} ${b.city || partnerProfile.city || ''}`)}`}
                             target="_blank"
                             rel="noreferrer"
@@ -661,25 +664,25 @@ const PartnerPortal = () => {
                         {!isDone && (
                           <div className="lifecycle-actions" style={{ marginTop: '1rem', borderTop: '1px solid #e2e8f0', paddingTop: '1rem', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                             <h4 style={{ fontSize: '0.85rem', color: '#64748b', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Service Progress</h4>
-                            
+
                             {(!b.service_lifecycle_status || b.service_lifecycle_status === 'pending') && (
                               <button className="partner-btn primary" style={{ width: '100%', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px' }} onClick={() => handleLifecycleUpdate(b, 'travel_started')}>
                                 🚀 Start Travel
                               </button>
                             )}
-                            
+
                             {b.service_lifecycle_status === 'travel_started' && (
                               <button className="partner-btn primary" style={{ backgroundColor: '#eab308', width: '100%', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px' }} onClick={() => handleLifecycleUpdate(b, 'reached')}>
                                 📍 Reached Location
                               </button>
                             )}
-                            
+
                             {b.service_lifecycle_status === 'reached' && (
                               <button className="partner-btn primary" style={{ backgroundColor: '#8b5cf6', width: '100%', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px' }} onClick={() => setOtpModalBooking(b)}>
                                 🔐 Enter OTP to Start
                               </button>
                             )}
-                            
+
                             {b.service_lifecycle_status === 'otp_verified' && (
                               <button className="partner-btn primary" style={{ backgroundColor: '#22c55e', width: '100%', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px' }} onClick={() => handleLifecycleUpdate(b, 'completed')}>
                                 ✅ Complete Service
@@ -701,7 +704,7 @@ const PartnerPortal = () => {
           {activeTab === 'profile' && (
             <div className="tab-pane">
               <div className="profile-details-grid">
-                
+
                 {/* Personal Information */}
                 <div className="dashboard-card">
                   <div className="dcard-header">
@@ -851,7 +854,7 @@ const PartnerPortal = () => {
                   <h3><Lock size={18} color="#dc2626" /> SECURITY & PASSWORD</h3>
                 </div>
                 <div className="dcard-body">
-                  
+
                   {passStatus.msg && (
                     <div className={`auth-alert ${passStatus.type === 'error' ? 'error-alert' : 'success-alert'}`} style={{ marginBottom: '1.5rem' }}>
                       {passStatus.type === 'error' ? <AlertCircle size={18} /> : <CheckCircle size={18} />}
@@ -860,21 +863,21 @@ const PartnerPortal = () => {
                   )}
 
                   <form onSubmit={handleUpdatePassword} className="partner-password-form">
-                    
+
                     {/* CURRENT PASSWORD */}
                     <div className="form-group-field">
                       <label className="field-label-uppercase">CURRENT PASSWORD</label>
                       <div className="field-input-wrapper">
-                        <input 
-                          type={showCurrentPass ? "text" : "password"} 
-                          className="customer-style-input" 
+                        <input
+                          type={showCurrentPass ? "text" : "password"}
+                          className="customer-style-input"
                           placeholder="Enter current password"
                           value={currentPassword}
                           onChange={(e) => setCurrentPassword(e.target.value)}
                           required
                         />
-                        <button 
-                          type="button" 
+                        <button
+                          type="button"
                           onClick={() => setShowCurrentPass(!showCurrentPass)}
                           className="field-eye-btn"
                           aria-label={showCurrentPass ? "Hide current password" : "Show current password"}
@@ -888,17 +891,17 @@ const PartnerPortal = () => {
                     <div className="form-group-field">
                       <label className="field-label-uppercase">NEW PASSWORD</label>
                       <div className="field-input-wrapper">
-                        <input 
-                          type={showNewPass ? "text" : "password"} 
-                          className="customer-style-input" 
+                        <input
+                          type={showNewPass ? "text" : "password"}
+                          className="customer-style-input"
                           placeholder="At least 6 characters"
                           value={newPassword}
                           onChange={(e) => setNewPassword(e.target.value)}
                           required
                           minLength={6}
                         />
-                        <button 
-                          type="button" 
+                        <button
+                          type="button"
                           onClick={() => setShowNewPass(!showNewPass)}
                           className="field-eye-btn"
                           aria-label={showNewPass ? "Hide new password" : "Show new password"}
@@ -912,17 +915,17 @@ const PartnerPortal = () => {
                     <div className="form-group-field">
                       <label className="field-label-uppercase">CONFIRM NEW PASSWORD</label>
                       <div className="field-input-wrapper">
-                        <input 
-                          type={showConfirmPass ? "text" : "password"} 
-                          className="customer-style-input" 
+                        <input
+                          type={showConfirmPass ? "text" : "password"}
+                          className="customer-style-input"
                           placeholder="Re-enter new password"
                           value={confirmNewPassword}
                           onChange={(e) => setConfirmNewPassword(e.target.value)}
                           required
                           minLength={6}
                         />
-                        <button 
-                          type="button" 
+                        <button
+                          type="button"
                           onClick={() => setShowConfirmPass(!showConfirmPass)}
                           className="field-eye-btn"
                           aria-label={showConfirmPass ? "Hide confirm password" : "Show confirm password"}
@@ -931,12 +934,12 @@ const PartnerPortal = () => {
                         </button>
                       </div>
                     </div>
-                    
+
                     {/* BUTTON ROW (UPDATE PASSWORD + CANCEL) */}
                     <div className="security-btn-actions">
-                      <button 
-                        type="submit" 
-                        className="btn-update-pass" 
+                      <button
+                        type="submit"
+                        className="btn-update-pass"
                         disabled={updatingPassword}
                       >
                         {updatingPassword ? (
@@ -949,8 +952,8 @@ const PartnerPortal = () => {
                         )}
                       </button>
 
-                      <button 
-                        type="button" 
+                      <button
+                        type="button"
                         className="btn-cancel-pass"
                         onClick={handleCancelPasswordReset}
                         disabled={updatingPassword}
@@ -963,8 +966,8 @@ const PartnerPortal = () => {
                   <div className="support-help-box">
                     <h4>Need assistance with your Partner Account?</h4>
                     <p>Our dedicated partner operations team is available 24/7 to assist you with bookings and payouts.</p>
-                    <a 
-                      href="tel:+917997888448" 
+                    <a
+                      href="tel:+917997888448"
                       className="support-call-link"
                     >
                       <Phone size={15} /> Helpline: +91 7997888448
@@ -981,11 +984,11 @@ const PartnerPortal = () => {
               <div className="otp-modal-card">
                 <h3>Enter Service OTP</h3>
                 <p>Please enter the 6-digit OTP sent to the patient to start the service.</p>
-                
+
                 {otpError && <div className="otp-error-alert">{otpError}</div>}
-                
-                <input 
-                  type="text" 
+
+                <input
+                  type="text"
                   maxLength="6"
                   placeholder="Enter 6-digit OTP"
                   value={otpInput}
@@ -993,9 +996,9 @@ const PartnerPortal = () => {
                   className="otp-input-field"
                   autoFocus
                 />
-                
+
                 <div className="otp-modal-actions">
-                  <button 
+                  <button
                     className="btn-cancel-pass"
                     onClick={() => {
                       setOtpModalBooking(null);
@@ -1005,7 +1008,7 @@ const PartnerPortal = () => {
                   >
                     Cancel
                   </button>
-                  <button 
+                  <button
                     className="btn-update-pass"
                     style={{ backgroundColor: '#22c55e', color: 'white' }}
                     onClick={() => handleLifecycleUpdate(otpModalBooking, 'otp_verified')}
@@ -1021,28 +1024,28 @@ const PartnerPortal = () => {
 
         {/* ── MOBILE BOTTOM STICKY BAR ── */}
         <div className="partner-mobile-nav">
-          <button 
+          <button
             className={`mobile-nav-btn ${activeTab === 'bookings' ? 'active' : ''}`}
             onClick={() => setActiveTab('bookings')}
           >
             <Activity size={20} />
             <span>Visits</span>
           </button>
-          <button 
+          <button
             className={`mobile-nav-btn ${activeTab === 'profile' ? 'active' : ''}`}
             onClick={() => setActiveTab('profile')}
           >
             <User size={20} />
             <span>Profile</span>
           </button>
-          <button 
+          <button
             className={`mobile-nav-btn ${activeTab === 'earnings' ? 'active' : ''}`}
             onClick={() => setActiveTab('earnings')}
           >
             <CreditCard size={20} />
             <span>Earnings</span>
           </button>
-          <button 
+          <button
             className={`mobile-nav-btn ${activeTab === 'security' ? 'active' : ''}`}
             onClick={() => setActiveTab('security')}
           >
@@ -1061,7 +1064,7 @@ const PartnerPortal = () => {
   return (
     <div className="auth-page-wrapper">
       <div className="auth-container">
-        
+
         {/* Left Presentation Side */}
         <div className="auth-presentation">
           <div className="presentation-overlay"></div>
@@ -1069,9 +1072,9 @@ const PartnerPortal = () => {
             <Link to="/" className="auth-brand-logo">
               <img src="/amplr-logo.jpeg" alt="AMPLR Health" />
             </Link>
-            
+
             <div className="presentation-text">
-              <h1>Partner Portal,<br/><span className="text-gradient">Simplified.</span></h1>
+              <h1>Partner Portal,<br /><span className="text-gradient">Simplified.</span></h1>
               <p>Join AMPLR Health as an approved healthcare partner, service provider, or medical specialist.</p>
             </div>
 
@@ -1095,12 +1098,12 @@ const PartnerPortal = () => {
         {/* Right Form Side */}
         <div className="auth-form-section">
           <div className="auth-form-card">
-            
+
             <div className="form-header">
               <h2>{isLogin ? 'Partner Portal' : 'Account Setup'}</h2>
               <p>
-                {isLogin 
-                  ? 'Log in to access your partner dashboard.' 
+                {isLogin
+                  ? 'Log in to access your partner dashboard.'
                   : 'Set up your approved partner account.'}
               </p>
             </div>
@@ -1114,11 +1117,11 @@ const PartnerPortal = () => {
                   <label htmlFor="partner-fullname">Full Name</label>
                   <div className="input-group">
                     <User size={18} className="input-icon" />
-                    <input 
+                    <input
                       id="partner-fullname"
-                      type="text" 
-                      className="form-input" 
-                      placeholder="Enter your full name" 
+                      type="text"
+                      className="form-input"
+                      placeholder="Enter your full name"
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       disabled={authLoading}
@@ -1127,18 +1130,18 @@ const PartnerPortal = () => {
                   </div>
                 </div>
               )}
-              
+
               <div className="input-field-wrapper">
                 <label htmlFor="partner-email">
                   {isLogin ? 'Approved Email Address' : 'Approved Email Address or Mobile Number *'}
                 </label>
                 <div className="input-group">
                   <Mail size={18} className="input-icon" />
-                  <input 
+                  <input
                     id="partner-email"
-                    type="text" 
-                    className="form-input" 
-                    placeholder={isLogin ? "you@example.com" : "Enter your approved email or mobile number"} 
+                    type="text"
+                    className="form-input"
+                    placeholder={isLogin ? "you@example.com" : "Enter your approved email or mobile number"}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     required
@@ -1152,9 +1155,9 @@ const PartnerPortal = () => {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
                   <label htmlFor="partner-password" style={{ marginBottom: 0 }}>Password</label>
                   {isLogin && (
-                    <button 
-                      type="button" 
-                      onClick={handleForgotPassword} 
+                    <button
+                      type="button"
+                      onClick={handleForgotPassword}
                       style={{ background: 'none', border: 'none', color: '#dc2626', fontSize: '0.85rem', fontWeight: '600', cursor: 'pointer', padding: 0 }}
                     >
                       Forgot Password?
@@ -1163,11 +1166,11 @@ const PartnerPortal = () => {
                 </div>
                 <div className="input-group">
                   <Lock size={18} className="input-icon" />
-                  <input 
+                  <input
                     id="partner-password"
-                    type={showPassword ? 'text' : 'password'} 
-                    className="form-input" 
-                    placeholder="••••••••" 
+                    type={showPassword ? 'text' : 'password'}
+                    className="form-input"
+                    placeholder="••••••••"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
@@ -1176,8 +1179,8 @@ const PartnerPortal = () => {
                     autoComplete={isLogin ? "current-password" : "new-password"}
                     style={{ paddingRight: '45px' }}
                   />
-                  <button 
-                    type="button" 
+                  <button
+                    type="button"
                     onClick={() => setShowPassword(!showPassword)}
                     className="eye-toggle-btn"
                     aria-label={showPassword ? "Hide password" : "Show password"}
@@ -1202,14 +1205,14 @@ const PartnerPortal = () => {
             <div className="auth-switch-mode">
               <p>
                 {isLogin ? "New approved partner?" : "Already have an account?"}
-                <button 
-                  type="button" 
+                <button
+                  type="button"
                   className="switch-btn"
-                  onClick={() => { 
+                  onClick={() => {
                     const nextMode = !isLogin;
-                    setIsLogin(nextMode); 
-                    setError(''); 
-                    setSuccess(''); 
+                    setIsLogin(nextMode);
+                    setError('');
+                    setSuccess('');
                     navigate(nextMode ? '/partner-login' : '/partner-setup');
                   }}
                 >
