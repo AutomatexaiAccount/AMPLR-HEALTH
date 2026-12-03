@@ -201,6 +201,20 @@ const CartDrawer = () => {
       const { data: { user } } = await supabase.auth.getUser();
       const mobile = isMobileDevice();
 
+      const payableAmount = Number(Number(grandTotal || 0).toFixed(2));
+      if (payableAmount < 1) {
+        throw new Error('Order amount must be at least ₹1 to proceed with online payment.');
+      }
+
+      if (typeof window.Cashfree !== 'function') {
+        throw new Error('Payment gateway SDK failed to load. Please check your internet connection or disable ad-blockers and try again.');
+      }
+
+      const cleanPhone = String(formData.phone || '').replace(/\D/g, '').slice(-10);
+      if (cleanPhone.length !== 10) {
+        throw new Error('Please enter a valid 10-digit mobile number for payment.');
+      }
+
       // 1. Create Cashfree Order via backend proxy
       //    Pass return_path so mobile redirect lands back on the same page
       const endpoint = import.meta.env.PROD ? '/api/create-cashfree-order.php' : '/api/create-cashfree-order';
@@ -208,17 +222,23 @@ const CartDrawer = () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          order_amount: grandTotal,
+          order_amount: payableAmount,
           customer_id: user ? user.id : undefined,
           customer_name: formData.name,
           customer_email: formData.email || 'customer@example.com',
-          customer_phone: formData.phone,
+          customer_phone: cleanPhone,
           return_path: window.location.pathname.substring(1)
         })
       });
-      const orderData = await orderResponse.json();
+      const rawOrderText = await orderResponse.text();
+      let orderData = {};
+      try {
+        orderData = rawOrderText ? JSON.parse(rawOrderText) : {};
+      } catch {
+        throw new Error(`Payment server returned an invalid response (HTTP ${orderResponse.status}).`);
+      }
 
-      if (!orderData.payment_session_id) {
+      if (!orderResponse.ok || !orderData.payment_session_id) {
         console.error('Cashfree order creation error:', orderData);
         throw new Error(orderData.message || orderData.error || 'Failed to initiate payment. Please try again.');
       }
@@ -261,6 +281,9 @@ const CartDrawer = () => {
 
       if (checkoutResult?.error) {
         throw new Error(checkoutResult.error.message || 'Payment failed or was cancelled.');
+      }
+      if (!checkoutResult?.paymentDetails && !checkoutResult?.redirect) {
+        throw new Error('Payment was cancelled before completion.');
       }
 
       // Desktop modal flow: payment is complete, save booking now

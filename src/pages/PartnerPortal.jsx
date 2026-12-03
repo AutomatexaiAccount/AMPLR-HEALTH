@@ -460,9 +460,20 @@ const PartnerPortal = () => {
             {/* Partner ID Box & Availability Toggle */}
             <div className="hero-meta-controls">
               <div className="partner-id-card">
-                <span className="id-subtext">YOUR PARTNER ID</span>
+                <span className="id-subtext">
+                  {Array.isArray(partnerProfile.form_data?._extra_services) && partnerProfile.form_data._extra_services.some(e => e.service_partner_id)
+                    ? 'YOUR PARTNER IDs'
+                    : 'YOUR PARTNER ID'}
+                </span>
                 <div className="id-number-row">
-                  <span className="id-code">{partnerProfile.partner_id || 'PHY-9534'}</span>
+                  <span className="id-code">
+                    {Array.from(new Set([
+                      partnerProfile.partner_id,
+                      ...(Array.isArray(partnerProfile.form_data?._extra_services)
+                        ? partnerProfile.form_data._extra_services.map(e => e.service_partner_id).filter(Boolean)
+                        : [])
+                    ].filter(Boolean))).join(', ') || '—'}
+                  </span>
                   <button
                     onClick={handleCopyId}
                     className="copy-id-btn"

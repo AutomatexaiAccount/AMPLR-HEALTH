@@ -30,13 +30,13 @@ export default defineConfig(({ mode }) => {
                     },
                     body: JSON.stringify({
                       order_id: `ORDER_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-                      order_amount: data.order_amount,
+                      order_amount: Number(Number(data.order_amount || 0).toFixed(2)),
                       order_currency: 'INR',
                       customer_details: {
                         customer_id: (data.customer_id || `CUST_${Date.now()}`).replace(/[^a-zA-Z0-9_]/g, '_').substring(0, 50),
                         customer_name: data.customer_name || 'Customer',
                         customer_email: data.customer_email || 'test@example.com',
-                        customer_phone: (data.customer_phone || '9999999999').replace(/[^0-9]/g, '').substring(0, 14)
+                        customer_phone: (data.customer_phone || '9999999999').replace(/[^0-9]/g, '').slice(-10) || '9999999999'
                       },
                       order_meta: {
                         return_url: `https://amplrhealth.com/${data.return_path || ''}?order_id={order_id}`

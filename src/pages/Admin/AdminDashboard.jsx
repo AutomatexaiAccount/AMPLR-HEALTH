@@ -1773,13 +1773,24 @@ const AdminDashboard = () => {
                             <td><span className="adm-cell-sub">{p.mobile_number || '—'}</span></td>
                             <td><span className="adm-cell-sub">{p.email_address || '—'}</span></td>
                             <td>
-                              {p.partner_id ? (
-                                <span style={{ background: '#ecfdf5', color: '#059669', padding: '3px 10px', borderRadius: '20px', fontWeight: 700, fontSize: '0.82rem', letterSpacing: '0.5px' }}>
-                                  {p.partner_id}
-                                </span>
-                              ) : (
-                                <span className="adm-cell-sub" style={{ color: '#94a3b8' }}>—</span>
-                              )}
+                              {(() => {
+                                const extraIds = Array.isArray(p.form_data?._extra_services)
+                                  ? p.form_data._extra_services.map(e => e.service_partner_id).filter(Boolean)
+                                  : [];
+                                const allIds = Array.from(new Set([p.partner_id, ...extraIds].filter(Boolean)));
+                                if (allIds.length === 0) {
+                                  return <span className="adm-cell-sub" style={{ color: '#94a3b8' }}>—</span>;
+                                }
+                                return (
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                                    {allIds.map(pid => (
+                                      <span key={pid} style={{ background: '#ecfdf5', color: '#059669', padding: '3px 10px', borderRadius: '20px', fontWeight: 700, fontSize: '0.82rem', letterSpacing: '0.5px' }}>
+                                        {pid}
+                                      </span>
+                                    ))}
+                                  </div>
+                                );
+                              })()}
                             </td>
                             <td><span className="adm-cell-sub">{new Date(p.created_at).toLocaleDateString('en-IN')}</span></td>
                             <td><Eye size={15} className="adm-row-eye" /></td>
@@ -2065,11 +2076,21 @@ const AdminDashboard = () => {
               </div>
               <div className="adm-drawer-profile-info">
                 <h4 className="adm-drawer-name">{selectedPartner.full_name || 'Anonymous Partner'}</h4>
-                {selectedPartner.partner_id && (
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', background: '#ecfdf5', color: '#059669', borderRadius: '20px', padding: '2px 10px', fontSize: '0.8rem', fontWeight: 700, marginBottom: '6px' }}>
-                    <ShieldCheck size={11} /> {selectedPartner.partner_id}
-                  </div>
-                )}
+                {(() => {
+                  const extraIds = Array.isArray(selectedPartner.form_data?._extra_services)
+                    ? selectedPartner.form_data._extra_services.map(e => e.service_partner_id).filter(Boolean)
+                    : [];
+                  const allIds = Array.from(new Set([selectedPartner.partner_id, ...extraIds].filter(Boolean)));
+                  return allIds.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', marginBottom: '6px' }}>
+                      {allIds.map(pid => (
+                        <div key={pid} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', background: '#ecfdf5', color: '#059669', borderRadius: '20px', padding: '2px 10px', fontSize: '0.8rem', fontWeight: 700 }}>
+                          <ShieldCheck size={11} /> {pid}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
                 <div className="adm-drawer-meta-chips">
                   {selectedPartner.mobile_number && (
                     <span className="adm-meta-chip"><Phone size={12} />{selectedPartner.mobile_number}</span>
@@ -2105,15 +2126,23 @@ const AdminDashboard = () => {
               {/* Overview */}
               {partnerTab === 'overview' && (
                 <div className="adm-drawer-section">
-                  {selectedPartner.partner_id && (
-                    <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '10px', padding: '12px 16px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <ShieldCheck size={18} color="#059669" />
-                      <div>
-                        <div style={{ fontSize: '0.75rem', color: '#059669', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Partner ID</div>
-                        <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#065f46', letterSpacing: '1px' }}>{selectedPartner.partner_id}</div>
+                  {(() => {
+                    const extraIds = Array.isArray(selectedPartner.form_data?._extra_services)
+                      ? selectedPartner.form_data._extra_services.map(e => e.service_partner_id).filter(Boolean)
+                      : [];
+                    const allIds = Array.from(new Set([selectedPartner.partner_id, ...extraIds].filter(Boolean)));
+                    return allIds.length > 0 && (
+                      <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '10px', padding: '12px 16px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <ShieldCheck size={18} color="#059669" />
+                        <div>
+                          <div style={{ fontSize: '0.75rem', color: '#059669', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                            {allIds.length > 1 ? 'Partner IDs' : 'Partner ID'}
+                          </div>
+                          <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#065f46', letterSpacing: '1px' }}>{allIds.join(', ')}</div>
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    );
+                  })()}
                   <div className="adm-detail-grid">
                     <div className="adm-detail-item">
                       <span className="adm-detail-label">Full Name</span>

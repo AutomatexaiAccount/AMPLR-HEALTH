@@ -16,6 +16,7 @@ const SERVICE_CODE_MAP = {
   nursing:          'NUR',
   physiotherapy:    'PHY',
   caregiver:        'CGR',
+  caretaker:        'CGR',
   customer_english: 'CST',
   customer_telugu:  'CST',
 };
@@ -60,7 +61,45 @@ const AdminPartners = () => {
         .order('created_at', { ascending: false });
 
       if (error) throw error;
-      setApplications(data || []);
+      const rows = data || [];
+
+      // Auto-backfill missing service_partner_id for legacy multi-service Approved partners
+      const updatedRows = await Promise.all(rows.map(async (app) => {
+        if (app.status !== 'Approved') return app;
+        const services = (app.form_type || '').split(',').map(s => s.trim()).filter(Boolean);
+        const rawExtras = Array.isArray(app.form_data?._extra_services) ? app.form_data._extra_services : [];
+        const hasMissingId = services.length > 1 && services.slice(1).some(svc => !rawExtras.find(e => e.form_type === svc && e.service_partner_id));
+        const hasDuplicateExtras = rawExtras.length > new Set(rawExtras.map(e => e.form_type)).size;
+
+        if (!hasMissingId && !hasDuplicateExtras) return app;
+
+        const dedupedByType = {};
+        for (const item of rawExtras) {
+          if (item?.form_type) dedupedByType[item.form_type] = item;
+        }
+        const nextServiceIds = {
+          ...(app.form_data?._service_ids || {}),
+          ...(app.partner_id && services[0] ? { [services[0]]: app.partner_id } : {})
+        };
+        const nextExtras = [];
+        for (const svc of services.slice(1)) {
+          const existing = dedupedByType[svc] || { form_type: svc, form_data: {}, added_at: app.created_at };
+          const svcId = existing.service_partner_id || await generatePartnerId(svc);
+          nextServiceIds[svc] = svcId;
+          nextExtras.push({ ...existing, service_partner_id: svcId });
+        }
+
+        const nextFormData = {
+          ...(app.form_data || {}),
+          _services: services,
+          _service_ids: nextServiceIds,
+          _extra_services: nextExtras
+        };
+        await supabase.from('partner_applications').update({ form_data: nextFormData }).eq('id', app.id);
+        return { ...app, form_data: nextFormData };
+      }));
+
+      setApplications(updatedRows);
     } catch (err) {
       console.error("Error fetching applications:", err);
     } finally {
@@ -168,17 +207,29 @@ const AdminPartners = () => {
         }
 
         const updatedFormType = currentServices.join(', ');
-        const existingExtras = Array.isArray(existingApproved.form_data?._extra_services)
+        const existingExtrasRaw = Array.isArray(existingApproved.form_data?._extra_services)
           ? existingApproved.form_data._extra_services
           : [];
+        const previousSameService = existingExtrasRaw.find(e => e.form_type === app.form_type);
+        const newServicePartnerId = previousSameService?.service_partner_id || await generatePartnerId(app.form_type);
+
+        const existingExtras = existingExtrasRaw.filter(e => e.form_type !== app.form_type);
+        const primaryService = currentServices[0] || existingApproved.form_type;
+        const updatedServiceIds = {
+          ...(existingApproved.form_data?._service_ids || {}),
+          ...(existingApproved.partner_id ? { [primaryService]: existingApproved.partner_id } : {}),
+          [app.form_type]: newServicePartnerId
+        };
 
         const updatedFormData = {
           ...(existingApproved.form_data || {}),
           _services: currentServices,
+          _service_ids: updatedServiceIds,
           _extra_services: [
             ...existingExtras,
             {
               form_type: app.form_type,
+              service_partner_id: newServicePartnerId,
               form_data: app.form_data,
               added_at: new Date().toISOString()
             }
@@ -196,10 +247,24 @@ const AdminPartners = () => {
         if (mergeErr) throw mergeErr;
 
         // Remove the temporary pending request row so Partners Profile stays single-entry
-        await supabase
+        const { data: deletedRows, error: delErr } = await supabase
           .from('partner_applications')
           .delete()
-          .eq('id', app.id);
+          .eq('id', app.id)
+          .select('id');
+
+        if (delErr || !deletedRows || deletedRows.length === 0) {
+          // Fallback if RLS blocks DELETE (PostgREST returns 0 rows with no error):
+          // mark as Rejected with _merged_into so it never reappears as Pending
+          const { error: fallbackErr } = await supabase
+            .from('partner_applications')
+            .update({
+              status: 'Rejected',
+              form_data: { ...(app.form_data || {}), _merged_into: existingApproved.partner_id }
+            })
+            .eq('id', app.id);
+          if (fallbackErr) throw fallbackErr;
+        }
 
         setApplications(prev =>
           prev
@@ -209,7 +274,7 @@ const AdminPartners = () => {
 
         MySwal.fire({
           title: 'Service Added! 🎉',
-          html: `<p><strong>${serviceLabel}</strong> has been added to <strong>${existingApproved.full_name}</strong> (<strong>${existingApproved.partner_id}</strong>).</p>`,
+          html: `<p><strong>${serviceLabel}</strong> (ID: <strong style="color:#059669">${newServicePartnerId}</strong>) has been added to <strong>${existingApproved.full_name}</strong> (<strong>${existingApproved.partner_id}</strong>).</p>`,
           icon: 'success',
           confirmButtonColor: '#10b981'
         });
@@ -389,13 +454,16 @@ const AdminPartners = () => {
   };
 
   const filteredApps = applications.filter(app => {
+    // Hide temporary add-service rows that were already merged into an existing partner
+    if (app.form_data?._merged_into) return false;
+
     // Search filter
     const matchesSearch = app.full_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
                           app.mobile_number.includes(searchTerm) ||
                           app.form_type.toLowerCase().includes(searchTerm.toLowerCase());
     
     // Type filter
-    const matchesType = typeFilter === 'all' || app.form_type === typeFilter;
+    const matchesType = typeFilter === 'all' || app.form_type.toLowerCase().includes(typeFilter.toLowerCase());
     
     // Status tab filter (Pending/Rejected goes to 'pending' tab, Approved goes to 'approved')
     const matchesStatus = statusTab === 'approved' 
@@ -507,22 +575,51 @@ const AdminPartners = () => {
                   <td>{new Date(app.created_at).toLocaleDateString()}</td>
                   <td style={{ fontWeight: 500 }}>{app.full_name}</td>
                   <td>{app.mobile_number}</td>
-                  <td style={{ textTransform: 'capitalize' }}>
-                    {app.form_type.replace(/_/g, ' ')}
+                  <td>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                      {app.form_type.split(',').map((s, idx) => (
+                        <span
+                          key={idx}
+                          style={{
+                            background: '#f1f5f9',
+                            color: '#0f172a',
+                            padding: '2px 8px',
+                            borderRadius: '12px',
+                            fontSize: '0.78rem',
+                            fontWeight: 600,
+                            textTransform: 'capitalize',
+                            border: '1px solid #e2e8f0'
+                          }}
+                        >
+                          {s.trim().replace(/_/g, ' ')}
+                        </span>
+                      ))}
+                    </div>
                     {app.form_data?._request_type === 'add_service' && (
-                      <div style={{ fontSize: '0.75rem', color: '#0369a1', fontWeight: 600, marginTop: '2px' }}>
+                      <div style={{ fontSize: '0.75rem', color: '#0369a1', fontWeight: 600, marginTop: '4px' }}>
                         + Add Service to {app.form_data._target_partner_id}
                       </div>
                     )}
                   </td>
                   <td>
-                    {app.partner_id ? (
-                      <span style={{ background: '#ecfdf5', color: '#059669', padding: '3px 10px', borderRadius: '20px', fontWeight: 700, fontSize: '0.82rem', letterSpacing: '0.5px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                        <ShieldCheck size={12} />{app.partner_id}
-                      </span>
-                    ) : (
-                      <span style={{ color: '#94a3b8', fontSize: '0.82rem' }}>—</span>
-                    )}
+                    {(() => {
+                      const extraIds = Array.isArray(app.form_data?._extra_services)
+                        ? app.form_data._extra_services.map(e => e.service_partner_id).filter(Boolean)
+                        : [];
+                      const allIds = Array.from(new Set([app.partner_id, ...extraIds].filter(Boolean)));
+                      if (allIds.length === 0) {
+                        return <span style={{ color: '#94a3b8', fontSize: '0.82rem' }}>—</span>;
+                      }
+                      return (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                          {allIds.map((pid) => (
+                            <span key={pid} style={{ background: '#ecfdf5', color: '#059669', padding: '3px 10px', borderRadius: '20px', fontWeight: 700, fontSize: '0.82rem', letterSpacing: '0.5px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                              <ShieldCheck size={12} />{pid}
+                            </span>
+                          ))}
+                        </div>
+                      );
+                    })()}
                   </td>
                   <td>{getStatusBadge(app.status)}</td>
                   <td>
@@ -600,26 +697,89 @@ const AdminPartners = () => {
             </div>
             <div className="adm-drawer-content" style={{ padding: '20px' }}>
               <div style={{ marginBottom: '15px', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                <span className="adm-badge adm-badge--pending" style={{ padding: '4px 12px', fontSize: '0.85rem' }}>
-                  Type: {selectedApp.form_type}
-                </span>
-                {selectedApp.partner_id && (
-                  <span style={{ background: '#ecfdf5', color: '#059669', padding: '4px 14px', borderRadius: '20px', fontWeight: 700, fontSize: '0.85rem', letterSpacing: '0.5px', display: 'inline-flex', alignItems: 'center', gap: '5px', border: '1px solid #a7f3d0' }}>
-                    <ShieldCheck size={13} /> Partner ID: {selectedApp.partner_id}
+                {selectedApp.form_type.split(',').map((s, idx) => (
+                  <span key={idx} className="adm-badge adm-badge--pending" style={{ padding: '4px 12px', fontSize: '0.85rem', textTransform: 'capitalize' }}>
+                    {s.trim().replace(/_/g, ' ')}
                   </span>
-                )}
+                ))}
+                {(() => {
+                  const extraIds = Array.isArray(selectedApp.form_data?._extra_services)
+                    ? selectedApp.form_data._extra_services.map(e => e.service_partner_id).filter(Boolean)
+                    : [];
+                  const allIds = Array.from(new Set([selectedApp.partner_id, ...extraIds].filter(Boolean)));
+                  return allIds.map((pid) => (
+                    <span key={pid} style={{ background: '#ecfdf5', color: '#059669', padding: '4px 14px', borderRadius: '20px', fontWeight: 700, fontSize: '0.85rem', letterSpacing: '0.5px', display: 'inline-flex', alignItems: 'center', gap: '5px', border: '1px solid #a7f3d0' }}>
+                      <ShieldCheck size={13} /> Partner ID: {pid}
+                    </span>
+                  ));
+                })()}
               </div>
               
-              {Object.entries(selectedApp.form_data).map(([key, value]) => (
+              {Object.entries(selectedApp.form_data || {})
+                .filter(([key]) => !key.startsWith('_'))
+                .map(([key, value]) => (
                 <div key={key} style={{ marginBottom: '15px', padding: '12px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                   <strong style={{ display: 'block', fontSize: '0.85rem', color: '#64748b', textTransform: 'uppercase', marginBottom: '6px' }}>
                     {key.replace(/([A-Z])/g, ' $1').trim()}
                   </strong>
                   <span style={{ color: '#0f172a', fontSize: '1rem', wordBreak: 'break-word', display: 'block' }}>
-                    {Array.isArray(value) ? value.join(', ') : (value || 'N/A')}
+                    {Array.isArray(value)
+                      ? value.map(v => (typeof v === 'object' && v !== null ? JSON.stringify(v) : v)).join(', ')
+                      : (typeof value === 'object' && value !== null ? JSON.stringify(value) : (value || 'N/A'))}
                   </span>
                 </div>
               ))}
+
+              {Array.isArray(selectedApp.form_data?._extra_services) && selectedApp.form_data._extra_services.length > 0 && (() => {
+                const uniqueExtras = Object.values(
+                  selectedApp.form_data._extra_services.reduce((acc, item) => {
+                    if (item?.form_type) acc[item.form_type] = item;
+                    return acc;
+                  }, {})
+                );
+                return (
+                <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: '2px dashed #cbd5e1' }}>
+                  <h4 style={{ margin: '0 0 12px', fontSize: '0.95rem', color: '#0f766e', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                    Additional Approved Services ({uniqueExtras.length})
+                  </h4>
+                  {uniqueExtras.map((extra, idx) => (
+                    <div key={idx} style={{ marginBottom: '16px', padding: '14px', background: '#f0fdf4', borderRadius: '10px', border: '1px solid #bbf7d0' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', borderBottom: '1px solid #dcfce7', paddingBottom: '6px', gap: '8px', flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <strong style={{ textTransform: 'capitalize', color: '#166534', fontSize: '0.95rem' }}>
+                            {(extra.form_type || '').replace(/_/g, ' ')}
+                          </strong>
+                          {extra.service_partner_id && (
+                            <span style={{ background: '#dcfce7', color: '#166534', padding: '2px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: 700 }}>
+                              {extra.service_partner_id}
+                            </span>
+                          )}
+                        </div>
+                        {extra.added_at && (
+                          <span style={{ fontSize: '0.75rem', color: '#15803d' }}>
+                            Added: {new Date(extra.added_at).toLocaleDateString('en-IN')}
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ display: 'grid', gap: '8px' }}>
+                        {Object.entries(extra.form_data || {})
+                          .filter(([k]) => !k.startsWith('_'))
+                          .map(([k, v]) => (
+                            <div key={k} style={{ fontSize: '0.85rem' }}>
+                              <span style={{ color: '#475569', fontWeight: 600, textTransform: 'capitalize' }}>
+                                {k.replace(/([A-Z])/g, ' $1').trim()}:{' '}
+                              </span>
+                              <span style={{ color: '#0f172a' }}>
+                                {Array.isArray(v) ? v.join(', ') : (v || 'N/A')}
+                              </span>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                );
+              })()}
             </div>
           </div>
         </div>

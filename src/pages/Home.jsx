@@ -68,12 +68,12 @@ const Home = () => {
             </p>
 
             <div className="hero-buttons">
-              <a href={waLink} target="_blank" rel="noopener noreferrer" className="btn-whatsapp hero-btn-main" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '0.75rem 1.5rem', borderRadius: '8px' }} onClick={(e) => { e.preventDefault(); window.dispatchEvent(new CustomEvent('open-booking-modal', { detail: { redirect: waLink } })); }}>
+              <a href={waLink} target="_blank" rel="noopener noreferrer" className="btn-whatsapp hero-btn-main" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '0.75rem 1.5rem', borderRadius: '8px' }}>
                 <WhatsAppIcon size={20} />
                 <span>Book on WhatsApp</span>
               </a>
               <a href={`tel:${phoneCallNumber}`} className="btn-secondary hero-btn-sub">
-                <PhoneCall size={20} />
+                <Ambulance size={20} />
                 <span>Call Helpdesk: 7997888448</span>
               </a>
             </div>

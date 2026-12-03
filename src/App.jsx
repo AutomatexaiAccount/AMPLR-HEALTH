@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  HeartPulse, Menu, X, PhoneCall, MessageCircle, Phone, Mail, MapPin, ShieldCheck, ChevronRight, Clock, Calendar, Ambulance, Stethoscope, Activity, Search, User, LogOut
+  HeartPulse, Menu, X, PhoneCall, MessageCircle, Phone, Mail, MapPin, ShieldCheck, ChevronRight, Clock, Calendar, Ambulance, Stethoscope, Activity, Search, User, LogOut, ShoppingCart
 } from 'lucide-react';
 import WhatsAppIcon from './components/WhatsAppIcon';
 import { supabase } from './lib/supabase';
@@ -228,7 +228,7 @@ function AppContent() {
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const desktopSearchRef = React.useRef(null);
   const mobileSearchRef = React.useRef(null);
-  const { setIsCartOpen, globalDiscount } = useCart();
+  const { cart, setIsCartOpen, globalDiscount } = useCart();
 
   // Synchronous check before Supabase clears the URL hash
   if (typeof window !== 'undefined' && window.location.hash.includes('type=signup')) {
@@ -544,7 +544,20 @@ function AppContent() {
                       {renderSearchDropdown(false)}
                     </div>
 
-                    {/* ── TOP BAR AUTH LINKS ── */}
+                    {/* ── TOP BAR CART & AUTH LINKS ── */}
+                    <button
+                      type="button"
+                      onClick={() => setIsCartOpen(true)}
+                      className="top-link"
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600, position: 'relative', padding: '2px 6px' }}
+                      aria-label="Open Booking Cart"
+                    >
+                      <ShoppingCart size={14} />
+                      <span className="top-link-text">Cart</span>
+                      {cart?.items?.length > 0 && (
+                        <span className="header-cart-badge">{cart.items.length}</span>
+                      )}
+                    </button>
                     {user ? (
                       <>
                         <Link to="/profile" className="top-link" style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 600 }}>
@@ -700,36 +713,18 @@ function AppContent() {
 
                     {/* ── MOBILE ICON ROW ── */}
                     <div className="mobile-header-actions">
-                      {user ? (
-                        <Link
-                          to="/profile"
-                          className="mobile-icon-btn profile-btn"
-                          style={{
-                            background: 'var(--surface)',
-                            border: '1px solid var(--border-subtle)',
-                            color: 'var(--navy-dark)',
-                            padding: userProfile?.avatar_url ? 0 : undefined,
-                            overflow: 'hidden',
-                            borderRadius: userProfile?.avatar_url ? '50%' : undefined
-                          }}
-                          aria-label="My Profile"
-                        >
-                          {userProfile?.avatar_url ? (
-                            <div style={{ width: '100%', height: '100%', backgroundImage: `url(${userProfile.avatar_url})`, backgroundSize: 'cover', backgroundPosition: 'center' }} />
-                          ) : (
-                            <User size={18} />
-                          )}
-                        </Link>
-                      ) : (
-                        <Link
-                          to="/login"
-                          className="mobile-icon-btn profile-btn"
-                          style={{ background: 'var(--surface)', border: '1px solid var(--border-subtle)', color: 'var(--navy-dark)' }}
-                          aria-label="Login"
-                        >
-                          <User size={18} />
-                        </Link>
-                      )}
+                      <button
+                        type="button"
+                        className="mobile-icon-btn cart-btn"
+                        onClick={() => setIsCartOpen(true)}
+                        style={{ background: 'var(--surface)', border: '1px solid var(--border-subtle)', color: 'var(--navy-dark)', position: 'relative' }}
+                        aria-label="Open Booking Cart"
+                      >
+                        <ShoppingCart size={18} />
+                        {cart?.items?.length > 0 && (
+                          <span className="mobile-cart-badge">{cart.items.length}</span>
+                        )}
+                      </button>
                       <button
                         className="mobile-icon-btn search-btn"
                         onClick={() => setMobileSearchOpen(!mobileSearchOpen)}
@@ -1144,7 +1139,7 @@ function AppContent() {
                   <div className="footer-col footer-box">
                     <h4 className="footer-heading">Support</h4>
                     <ul className="footer-link-list">
-                      <li><a href="#" onClick={openBookingModal}>WhatsApp</a></li>
+                      <li><a href={waLink} target="_blank" rel="noopener noreferrer">WhatsApp</a></li>
                       <li><Link to="/contact">Customer Support</Link></li>
                       <li><a href={`tel:${phoneCallNumber}`}>Emergency Assistance</a></li>
                       <li><Link to="/contact">Service Availability</Link></li>
@@ -1186,16 +1181,20 @@ function AppContent() {
             {/* Mobile Sticky Bottom Floating Action Bar */}
             <div className="mobile-bottom-bar">
               <a href={`tel:${phoneCallNumber}`} className="bottom-bar-btn call">
-                <PhoneCall size={18} />
-                <span>Call: 7997888448</span>
+                <Ambulance size={18} />
+                <span>7997888448</span>
               </a>
-              <a href="#" onClick={openBookingModal} className="bottom-bar-btn whatsapp">
+              <a href={waLink} target="_blank" rel="noopener noreferrer" className="bottom-bar-btn whatsapp">
                 <WhatsAppIcon size={18} />
                 <span>WhatsApp Us</span>
               </a>
-              <Link to="/services/ambulance-services" className="bottom-bar-btn ambulance">
-                <Ambulance size={18} />
-                <span>Ambulance</span>
+              <Link to={user ? "/profile" : "/login"} className="bottom-bar-btn profile">
+                {user && userProfile?.avatar_url ? (
+                  <span style={{ width: 18, height: 18, borderRadius: '50%', backgroundImage: `url(${userProfile.avatar_url})`, backgroundSize: 'cover', backgroundPosition: 'center', border: '1px solid #cbd5e1', display: 'inline-block' }} />
+                ) : (
+                  <User size={18} />
+                )}
+                <span>{user ? 'Profile' : 'Profile'}</span>
               </Link>
             </div>
           </>

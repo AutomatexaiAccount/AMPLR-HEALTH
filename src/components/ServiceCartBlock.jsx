@@ -7,7 +7,7 @@ import Swal from 'sweetalert2';
 
 const ServiceCartBlock = ({ searchTitle }) => {
   const navigate = useNavigate();
-  const { addToCart, cart, setIsCartOpen } = useCart();
+  const { addToCart, removeFromCart, cart, setIsCartOpen } = useCart();
   const [subServices, setSubServices] = useState([]);
   const [serviceDetails, setServiceDetails] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -173,11 +173,13 @@ const ServiceCartBlock = ({ searchTitle }) => {
                       type="checkbox"
                       checked={isSelected}
                       onChange={async () => {
+                        if (isSelected) {
+                          removeFromCart(sub.id);
+                          return;
+                        }
                         const ok = await checkProfileComplete();
                         if (!ok) return;
-                        if (!isSelected) {
-                          addToCart({ type: 'sub_service', id: sub.id, title: sub.title, price: sub.price, serviceId: serviceDetails?.id });
-                        }
+                        addToCart({ type: 'sub_service', id: sub.id, title: sub.title, price: sub.price, serviceId: serviceDetails?.id });
                       }}
                       style={{ display: 'none' }}
                     />

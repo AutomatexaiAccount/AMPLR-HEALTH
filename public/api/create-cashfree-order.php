@@ -59,15 +59,18 @@ if (!$input) {
 }
 
 $order_id = "ORDER_" . time() . "_" . rand(1000, 9999);
+$cleanPhone = preg_replace('/[^0-9]/', '', $input['customer_phone'] ?? '');
+$cleanPhone = strlen($cleanPhone) >= 10 ? substr($cleanPhone, -10) : '9999999999';
+
 $data = [
     "order_id" => $order_id,
-    "order_amount" => $input['order_amount'],
+    "order_amount" => round(floatval($input['order_amount'] ?? 0), 2),
     "order_currency" => "INR",
     "customer_details" => [
         "customer_id" => isset($input['customer_id']) ? substr(preg_replace('/[^a-zA-Z0-9_]/', '_', $input['customer_id']), 0, 50) : "CUST_" . time(),
         "customer_name" => $input['customer_name'] ?? "Customer",
         "customer_email" => $input['customer_email'] ?? "test@example.com",
-        "customer_phone" => isset($input['customer_phone']) ? substr(preg_replace('/[^0-9]/', '', $input['customer_phone']), 0, 14) : "9999999999"
+        "customer_phone" => $cleanPhone
     ],
     "order_meta" => [
         "return_url" => (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? "https" : "http") . "://$_SERVER[HTTP_HOST]/" . ($input['return_path'] ?? '') . "?order_id={order_id}"
@@ -86,8 +89,15 @@ curl_setopt($ch, CURLOPT_HTTPHEADER, [
 ]);
 
 $response = curl_exec($ch);
+$curlErr = curl_error($ch);
 $httpcode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
 curl_close($ch);
+
+if ($response === false || $httpcode === 0) {
+    http_response_code(502);
+    echo json_encode(["error" => "Unable to reach Cashfree API", "details" => $curlErr]);
+    exit();
+}
 
 http_response_code($httpcode);
 echo $response;
