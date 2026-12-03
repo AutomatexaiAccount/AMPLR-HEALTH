@@ -114,41 +114,15 @@ const PartnerPortal = () => {
         .order('created_at', { ascending: false })
         .limit(20);
 
-      if (!error && data && data.length > 0) {
-        setBookings(data);
+      if (error) {
+        console.error('Error fetching partner bookings:', error);
+        setBookings([]);
       } else {
-        // Realistic placeholder data for the partner if table is empty
-        setBookings([
-          {
-            id: 'BK-1082',
-            customer_name: 'Rajesh Verma',
-            customer_phone: '+91 98290 12345',
-            service_name: partner.form_type ? partner.form_type.replace(/_/g, ' ') : 'Healthcare Care',
-            address: 'Flat 402, Royal Palms, Vaishali Nagar',
-            city: partner.city || 'Jaipur',
-            booking_date: new Date().toISOString().split('T')[0],
-            booking_time: '10:30 AM',
-            status: 'Confirmed',
-            amount: 799,
-            notes: 'Requires post-consultation evaluation at home.'
-          },
-          {
-            id: 'BK-1079',
-            customer_name: 'Anita Sharma',
-            customer_phone: '+91 94140 88765',
-            service_name: partner.form_type ? partner.form_type.replace(/_/g, ' ') : 'Healthcare Care',
-            address: 'B-14, Malviya Nagar Sector 3',
-            city: partner.city || 'Jaipur',
-            booking_date: new Date(Date.now() - 86400000).toISOString().split('T')[0],
-            booking_time: '04:00 PM',
-            status: 'Completed',
-            amount: 999,
-            notes: 'Completed session. Patient gave 5-star feedback.'
-          }
-        ]);
+        setBookings(data || []);
       }
     } catch (err) {
       console.error('Error fetching partner bookings:', err);
+      setBookings([]);
     } finally {
       setLoadingBookings(false);
     }
@@ -517,7 +491,7 @@ const PartnerPortal = () => {
                 <Calendar size={20} />
               </div>
               <div className="kpi-details">
-                <span className="kpi-value">{bookings.length || 2}</span>
+                <span className="kpi-value">{bookings.length}</span>
                 <span className="kpi-label">Assigned Bookings</span>
               </div>
             </div>
@@ -528,7 +502,7 @@ const PartnerPortal = () => {
                 <CreditCard size={20} />
               </div>
               <div className="kpi-details">
-                <span className="kpi-value">₹1,798</span>
+                <span className="kpi-value">₹{bookings.reduce((sum, b) => sum + Number(b.amount || b.services?.price || 0), 0).toLocaleString('en-IN')}</span>
                 <span className="kpi-label">Estimated Payout</span>
               </div>
             </div>
@@ -808,7 +782,12 @@ const PartnerPortal = () => {
               <div className="earnings-summary-row">
                 <div className="earnings-hero-card">
                   <span className="e-card-label">AVAILABLE PAYOUT BALANCE</span>
-                  <h2 className="e-card-amount">₹1,798.00</h2>
+                  <h2 className="e-card-amount">
+                    ₹{bookings
+                      .filter(b => b.status?.toLowerCase() === 'completed')
+                      .reduce((sum, b) => sum + Number(b.amount || b.services?.price || 0), 0)
+                      .toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </h2>
                   <p className="e-card-note">Next payout scheduled on: <strong>10th of this month</strong></p>
                 </div>
 
@@ -830,21 +809,32 @@ const PartnerPortal = () => {
                 </div>
                 <div className="dcard-body">
                   <div className="payout-list">
-                    <div className="payout-item">
-                      <div className="p-item-left">
-                        <span className="p-title">Home Healthcare Visit #BK-1079</span>
-                        <span className="p-date">Completed · 5-Star Feedback</span>
-                      </div>
-                      <span className="p-amount success">+ ₹999.00</span>
-                    </div>
-
-                    <div className="payout-item">
-                      <div className="p-item-left">
-                        <span className="p-title">Patient Consultation #BK-1082</span>
-                        <span className="p-date">Pending Settlement</span>
-                      </div>
-                      <span className="p-amount pending">₹799.00</span>
-                    </div>
+                    {bookings.length === 0 ? (
+                      <p style={{ color: '#64748b', textAlign: 'center', padding: '1.5rem 0', margin: 0 }}>
+                        No payout history yet. Completed bookings will appear here.
+                      </p>
+                    ) : (
+                      bookings.map((b) => {
+                        const isDone = b.status?.toLowerCase() === 'completed';
+                        const amount = Number(b.amount || b.services?.price || 0);
+                        const serviceLabel = b.services?.title || b.service_name || 'Healthcare Service';
+                        const shortId = String(b.id).slice(0, 8);
+                        return (
+                          <div key={b.id} className="payout-item">
+                            <div className="p-item-left">
+                              <span className="p-title">{serviceLabel} #{shortId}</span>
+                              <span className="p-date">
+                                {isDone ? 'Completed' : 'Pending Settlement'}
+                                {b.booking_date ? ` · ${new Date(b.booking_date).toLocaleDateString('en-IN')}` : ''}
+                              </span>
+                            </div>
+                            <span className={`p-amount ${isDone ? 'success' : 'pending'}`}>
+                              {isDone ? '+ ' : ''}₹{amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </span>
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
               </div>
