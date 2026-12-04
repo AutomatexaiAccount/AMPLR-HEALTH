@@ -1,4 +1,5 @@
 import html2pdf from 'html2pdf.js';
+import { getOfficialServiceCode } from './serviceCodes';
 
 const formatBillDate = (dateInput) => {
   const d = dateInput ? new Date(dateInput) : new Date();
@@ -70,11 +71,10 @@ export const generateBillPDF = async (billData = {}) => {
   const computedTotal = Number(grandTotal !== undefined && grandTotal !== null ? grandTotal : Math.max(0, computedSubtotal - computedDiscount));
 
   const rowsHtml = safeItems.map((item, idx) => {
-    const rawCode = String(item.id || idx + 1).replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase() || `00${idx + 1}`;
-    const serviceCode = `AMP${rawCode}`;
     const fullTitle = item.parentServiceTitle
       ? `${item.parentServiceTitle} - ${item.title}`
       : (item.title || 'Healthcare Service');
+    const serviceCode = getOfficialServiceCode(fullTitle);
     const itemPrice = Number(item.price || 0).toFixed(2);
 
     return `
@@ -93,12 +93,12 @@ export const generateBillPDF = async (billData = {}) => {
   container.style.position = 'fixed';
   container.style.left = '-10000px';
   container.style.top = '0';
-  container.style.width = '794px';
+  container.style.width = '730px';
   container.style.background = '#ffffff';
   container.style.zIndex = '-1';
 
   container.innerHTML = `
-    <div id="amplr-bill-sheet" style="position:relative;width:794px;padding:24px 32px 18px;box-sizing:border-box;font-family:'Segoe UI',Arial,Helvetica,sans-serif;color:#111827;background:#ffffff;font-size:11px;line-height:1.4;">
+    <div id="amplr-bill-sheet" style="position:relative;width:730px;padding:22px 26px 18px;box-sizing:border-box;font-family:'Segoe UI',Arial,Helvetica,sans-serif;color:#111827;background:#ffffff;font-size:11px;line-height:1.4;">
       
       <!-- Faint Background Watermark -->
       <div style="position:absolute;top:290px;left:50%;transform:translateX(-50%) rotate(-18deg);width:320px;height:320px;border:12px solid rgba(15,23,42,0.04);border-radius:50%;display:flex;align-items:center;justify-content:center;text-align:center;pointer-events:none;z-index:0;">
@@ -115,7 +115,7 @@ export const generateBillPDF = async (billData = {}) => {
             <div>
               <div style="font-size:18px;font-weight:800;color:#0f172a;letter-spacing:0.6px;">AMPLR HEALTH SERVICES</div>
               <div style="font-size:10.5px;color:#c1121f;font-style:italic;font-weight:600;">Brings Hospital Care to Your Home</div>
-              <div style="font-size:9.5px;color:#475569;margin-top:2px;">24/7 Helpline: +91 7997888448 | Email: amplrhealth@gmail.com | Web: www.amplrhealth.com</div>
+              <div style="font-size:9.5px;color:#475569;margin-top:2px;">24/7 Helpline: +91 7997888448 | Email: support@amplrhealth.com | Web: www.amplrhealth.com</div>
             </div>
           </div>
           <div style="text-align:right;">
@@ -145,7 +145,7 @@ export const generateBillPDF = async (billData = {}) => {
                 <tr><td style="font-weight:700;padding:2px 0;">Order Ref No</td><td style="padding:2px 0;font-family:monospace;">${escapeHtml(orderId)}</td></tr>
                 <tr><td style="font-weight:700;padding:2px 0;">Service Provider</td><td style="padding:2px 0;">AMPLR HEALTH SERVICES</td></tr>
                 <tr><td style="font-weight:700;padding:2px 0;">Center Ph. No</td><td style="padding:2px 0;">+91 7997888448</td></tr>
-                <tr><td style="font-weight:700;padding:2px 0;">Email</td><td style="padding:2px 0;">${escapeHtml(customerEmail || 'amplrhealth@gmail.com')}</td></tr>
+                <tr><td style="font-weight:700;padding:2px 0;">Email</td><td style="padding:2px 0;">${escapeHtml(customerEmail || 'support@amplrhealth.com')}</td></tr>
               </table>
             </td>
           </tr>
@@ -202,7 +202,7 @@ export const generateBillPDF = async (billData = {}) => {
         <!-- Portal & Support Info -->
         <div style="margin-top:10px;font-size:10px;line-height:1.5;color:#1e293b;">
           <div>You can view your bookings &amp; download receipts anytime at <strong>'WWW.AMPLRHEALTH.COM'</strong> from your Customer Profile.</div>
-          <div>For any query, kindly get in touch with us on <strong>amplrhealth@gmail.com</strong> or call our 24/7 Helpline on <strong>+91 7997888448</strong>.</div>
+          <div>For any query, kindly get in touch with us on <strong>support@amplrhealth.com</strong> or call our 24/7 Helpline on <strong>+91 7997888448</strong>.</div>
           <div style="font-size:13px;font-weight:800;color:#0f172a;margin-top:8px;">
             Thank you for choosing AMPLR Health — Trusted Healthcare at Your Doorstep
           </div>
@@ -227,7 +227,7 @@ export const generateBillPDF = async (billData = {}) => {
           </div>
           <div style="font-size:13px;font-weight:800;color:#0f766e;">AMPLR Health Services</div>
           <div style="font-size:9.5px;color:#334155;margin-top:2px;">
-            Phone: +91 7997888448 &nbsp;|&nbsp; Website: www.amplrhealth.com &nbsp;|&nbsp; Email: amplrhealth@gmail.com
+            Phone: +91 7997888448 &nbsp;|&nbsp; Website: www.amplrhealth.com &nbsp;|&nbsp; Email: support@amplrhealth.com
           </div>
         </div>
       </div>
@@ -251,7 +251,7 @@ export const generateBillPDF = async (billData = {}) => {
       margin: [0.2, 0.2, 0.2, 0.2],
       filename: `AMPLR_Health_Bill_${String(billNo).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`,
       image: { type: 'jpeg', quality: 0.98 },
-      html2canvas: { scale: 2, useCORS: true, logging: false },
+      html2canvas: { scale: 2, useCORS: true, logging: false, windowWidth: 730 },
       jsPDF: { unit: 'in', format: 'a4', orientation: 'portrait' }
     };
 

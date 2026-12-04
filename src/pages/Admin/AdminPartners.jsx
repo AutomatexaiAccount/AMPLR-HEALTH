@@ -3,13 +3,14 @@ import { supabase } from '../../lib/supabase';
 import { Search, Eye, CheckCircle, XCircle, Clock, X, MessageCircle, ShieldCheck } from 'lucide-react';
 import Swal from 'sweetalert2';
 import withReactContent from 'sweetalert2-react-content';
+import { getOfficialServiceCode } from '../../utils/serviceCodes';
 
 const MySwal = withReactContent(Swal);
 
-/* ─── Partner ID Service Code Map ─── */
+/* ─── Partner ID Service Code Map (Official Table) ─── */
 const SERVICE_CODE_MAP = {
   ambulance:        'AMB',
-  doctor:           'DOC',
+  doctor:           'DRC',
   ecg:              'ECG',
   hospital:         'HOS',
   lab_technician:   'LAB',
@@ -17,13 +18,21 @@ const SERVICE_CODE_MAP = {
   physiotherapy:    'PHY',
   caregiver:        'CGR',
   caretaker:        'CGR',
+  workplace:        'WHS',
+  employee:         'EHC',
+  ayurveda:         'AYR',
+  homeopathy:       'THE',
+  unani:            'UNN',
+  dietician:        'DTC',
+  yoga:             'YOG',
   customer_english: 'CST',
   customer_telugu:  'CST',
 };
 
 /* ─── Generate a unique Partner ID ─── */
-const generatePartnerId = async (formType) => {
-  const code = SERVICE_CODE_MAP[formType] || 'PAR';
+const generatePartnerId = async (formType, isAdditionalService = false) => {
+  const baseCode = SERVICE_CODE_MAP[formType] || getOfficialServiceCode(formType) || 'PAR';
+  const code = isAdditionalService ? `${baseCode}-X` : baseCode;
   let attempts = 0;
   while (attempts < 10) {
     const num = Math.floor(1000 + Math.random() * 9000); // 4-digit random
@@ -84,7 +93,7 @@ const AdminPartners = () => {
         const nextExtras = [];
         for (const svc of services.slice(1)) {
           const existing = dedupedByType[svc] || { form_type: svc, form_data: {}, added_at: app.created_at };
-          const svcId = existing.service_partner_id || await generatePartnerId(svc);
+          const svcId = existing.service_partner_id || await generatePartnerId(svc, true);
           nextServiceIds[svc] = svcId;
           nextExtras.push({ ...existing, service_partner_id: svcId });
         }
@@ -211,7 +220,7 @@ const AdminPartners = () => {
           ? existingApproved.form_data._extra_services
           : [];
         const previousSameService = existingExtrasRaw.find(e => e.form_type === app.form_type);
-        const newServicePartnerId = previousSameService?.service_partner_id || await generatePartnerId(app.form_type);
+        const newServicePartnerId = previousSameService?.service_partner_id || await generatePartnerId(app.form_type, true);
 
         const existingExtras = existingExtrasRaw.filter(e => e.form_type !== app.form_type);
         const primaryService = currentServices[0] || existingApproved.form_type;
